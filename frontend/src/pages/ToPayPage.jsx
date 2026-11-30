@@ -144,9 +144,9 @@ const ToPayPage = () => {
       if (orderBy === "amount") {
         aVal = Number(a.amount || 0);
         bVal = Number(b.amount || 0);
-      } else if (orderBy === "forFromName" || orderBy === "fromName") {
-        aVal = (a.fromName || a.forFromName || "").toLowerCase();
-        bVal = (b.fromName || b.forFromName || "").toLowerCase();
+      } else if (orderBy === "forFromName" || orderBy === "fromName" || orderBy === "toPay") {
+        aVal = (a.toPay || a.fromName || a.forFromName || "").toLowerCase();
+        bVal = (b.toPay || b.fromName || b.forFromName || "").toLowerCase();
       } else if (orderBy === "type") {
         aVal = (a.type || a.status || "").toLowerCase();
         bVal = (b.type || b.status || "").toLowerCase();
@@ -595,7 +595,7 @@ const ToPayPage = () => {
                         {renderRowCheckbox(row, isSelected, { p: 0.25 })}
                         <Box sx={{ minWidth: 0 }}>
                           <Typography variant="subtitle1" sx={{ fontWeight: 700, fontSize: "0.95rem", lineHeight: 1.3, color: "#1e293b" }} noWrap>
-                            {capitalizeName(row.fromName || row.forFromName)}
+                            {capitalizeName(row.toPay || row.fromName || row.forFromName)}
                           </Typography>
                         </Box>
                       </Box>
@@ -859,7 +859,7 @@ const ToPayPage = () => {
                       </TableCell>
                       <TableCell sx={{ fontWeight: 500, textTransform: "capitalize" }}>
                         <Box sx={{ display: "flex", alignItems: "center" }}>
-                          {capitalizeName(row.fromName || row.forFromName)}
+                          {capitalizeName(row.toPay || row.fromName || row.forFromName)}
                         </Box>
                         {row.description && (
                           <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.25, fontStyle: "italic" }}>

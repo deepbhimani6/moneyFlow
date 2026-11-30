@@ -163,7 +163,12 @@ const getForSelfEntries = async (req, res) => {
 const createForSelfEntry = async (req, res) => {
   try {
     const { fromName, forFromName, type, status, paymentStatus, amount, date, time, description } = req.body;
-    const resolvedFromName = (fromName && fromName.trim()) || (forFromName && forFromName.trim()) || "Myself (You)";
+    const creatorName = (req.user && req.user.fullName) || "Deep Bhimani";
+    const resolvedFromName = (fromName && fromName.trim() && !/myself/i.test(fromName))
+      ? fromName.trim()
+      : (forFromName && forFromName.trim() && !/myself/i.test(forFromName))
+        ? forFromName.trim()
+        : creatorName;
 
     const entryType = type || status || "Expense";
     const parsedAmount = Math.trunc(Number(amount));

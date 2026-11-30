@@ -9,10 +9,20 @@ const entrySchema = new mongoose.Schema(
       index: true,
       default: null,
     },
+    EntryCreator: {
+      type: String,
+      trim: true,
+      default: "",
+    },
+    fromReceive: {
+      type: String,
+      trim: true,
+      default: "",
+    },
     fromName: {
       type: String,
-      required: [true, "From name is required"],
       trim: true,
+      default: "",
     },
     forName: {
       type: String,
@@ -96,12 +106,34 @@ const entrySchema = new mongoose.Schema(
 );
 
 entrySchema.virtual("forFromName").get(function () {
-  return this.fromName;
+  return this.fromName || this.fromReceive || this.EntryCreator;
 }).set(function (v) {
-  this.fromName = v;
+  if (!this.fromName) this.fromName = v;
+  if (!this.fromReceive) this.fromReceive = v;
+});
+
+entrySchema.pre("validate", function () {
+  if (!this.fromReceive && this.fromName) {
+    this.fromReceive = this.fromName;
+  }
+  if (!this.EntryCreator && this.forName) {
+    this.EntryCreator = this.forName;
+  }
+  if (!this.fromName && this.fromReceive) {
+    this.fromName = this.fromReceive;
+  }
+  if (!this.forName && this.EntryCreator) {
+    this.forName = this.EntryCreator;
+  }
 });
 
 entrySchema.pre("save", function () {
+  if (this.isModified("EntryCreator") && this.EntryCreator) {
+    this.EntryCreator = capitalizeName(this.EntryCreator);
+  }
+  if (this.isModified("fromReceive") && this.fromReceive) {
+    this.fromReceive = capitalizeName(this.fromReceive);
+  }
   if (this.isModified("fromName") && this.fromName) {
     this.fromName = capitalizeName(this.fromName);
   }

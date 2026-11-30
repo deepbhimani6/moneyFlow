@@ -9,10 +9,20 @@ const toPaySchema = new mongoose.Schema(
       index: true,
       default: null,
     },
+    EntryCreator: {
+      type: String,
+      trim: true,
+      default: "",
+    },
+    toPay: {
+      type: String,
+      trim: true,
+      default: "",
+    },
     fromName: {
       type: String,
-      required: [true, "From name is required"],
       trim: true,
+      default: "",
     },
     forName: {
       type: String,
@@ -96,12 +106,34 @@ const toPaySchema = new mongoose.Schema(
 );
 
 toPaySchema.virtual("forFromName").get(function () {
-  return this.fromName;
+  return this.fromName || this.EntryCreator || this.toPay;
 }).set(function (v) {
-  this.fromName = v;
+  if (!this.fromName) this.fromName = v;
+  if (!this.EntryCreator) this.EntryCreator = v;
+});
+
+toPaySchema.pre("validate", function () {
+  if (!this.EntryCreator && this.fromName) {
+    this.EntryCreator = this.fromName;
+  }
+  if (!this.toPay && this.forName) {
+    this.toPay = this.forName;
+  }
+  if (!this.fromName && this.EntryCreator) {
+    this.fromName = this.EntryCreator;
+  }
+  if (!this.forName && this.toPay) {
+    this.forName = this.toPay;
+  }
 });
 
 toPaySchema.pre("save", function () {
+  if (this.isModified("EntryCreator") && this.EntryCreator) {
+    this.EntryCreator = capitalizeName(this.EntryCreator);
+  }
+  if (this.isModified("toPay") && this.toPay) {
+    this.toPay = capitalizeName(this.toPay);
+  }
   if (this.isModified("fromName") && this.fromName) {
     this.fromName = capitalizeName(this.fromName);
   }

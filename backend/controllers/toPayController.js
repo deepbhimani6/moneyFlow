@@ -115,6 +115,8 @@ const getToPayEntries = async (req, res) => {
         }
         return {
           $or: [
+            { toPay: { $regex: name, $options: 'i' } },
+            { EntryCreator: { $regex: name, $options: 'i' } },
             { fromName: { $regex: name, $options: 'i' } },
             { forFromName: { $regex: name, $options: 'i' } },
             { forName: { $regex: name, $options: 'i' } },
@@ -135,6 +137,8 @@ const getToPayEntries = async (req, res) => {
     if (search && search.trim()) {
       andConditions.push({
         $or: [
+          { toPay: { $regex: search.trim(), $options: 'i' } },
+          { EntryCreator: { $regex: search.trim(), $options: 'i' } },
           { fromName: { $regex: search.trim(), $options: 'i' } },
           { forFromName: { $regex: search.trim(), $options: 'i' } },
           { forName: { $regex: search.trim(), $options: 'i' } },
@@ -163,11 +167,16 @@ const getToPayEntries = async (req, res) => {
     const formatted = entries.map((e) => {
       const obj = e.toObject ? e.toObject({ virtuals: true }) : { ...e };
       const isCreator = !obj.creatorUserId || String(obj.creatorUserId) === String(req.user._id);
+      const entryCreatorName = obj.EntryCreator || (isCreator ? (req.user.fullName || 'You') : 'Participant');
+      const whoToPay = obj.toPay || obj.forName || obj.forFromName || '';
+      const displayFromName = obj.fromName || obj.EntryCreator || obj.forFromName || '';
       return {
         ...obj,
-        fromName: obj.fromName || obj.forFromName,
-        forName: obj.forName || req.user.fullName || 'You',
-        forFromName: obj.fromName || obj.forFromName,
+        EntryCreator: entryCreatorName,
+        toPay: whoToPay,
+        fromName: displayFromName,
+        forName: whoToPay,
+        forFromName: displayFromName || whoToPay,
         canEdit: isCreator,
         canDelete: isCreator,
         isCreator,
@@ -211,6 +220,8 @@ const createToPayEntry = async (req, res) => {
 
       const singleEntry = new ToPay({
         userId: req.user._id,
+        EntryCreator: req.user.fullName || 'You',
+        toPay: singleName,
         fromName: singleName,
         forName: req.user.fullName || 'You',
         forFromName: singleName,
@@ -266,6 +277,8 @@ const createToPayEntry = async (req, res) => {
 
         const recipientEntry = new Entry({
           userId: resolvedMemberId,
+          EntryCreator: creatorDisplayName,
+          fromReceive: singleName,
           fromName: creatorDisplayName,
           forName: singleName,
           forFromName: creatorDisplayName,
@@ -364,6 +377,8 @@ const createToPayEntry = async (req, res) => {
 
       const memberEntry = new ToPay({
         userId: req.user._id,
+        EntryCreator: req.user.fullName || 'You',
+        toPay: memberName,
         fromName: memberName,
         forName: req.user.fullName || "You",
         forFromName: memberName,
@@ -402,6 +417,8 @@ const createToPayEntry = async (req, res) => {
 
         const recipientEntry = new Entry({
           userId: resolvedMemberId,
+          EntryCreator: creatorDisplayName,
+          fromReceive: memberName,
           fromName: creatorDisplayName,
           forName: memberName,
           forFromName: creatorDisplayName,
@@ -739,6 +756,7 @@ const updateToPayEntry = async (req, res) => {
 
     // Standard single entry update
     if (targetFromName !== undefined) {
+      entry.toPay = targetFromName;
       entry.fromName = targetFromName;
       entry.forFromName = targetFromName;
       const isMine = /myself/i.test(targetFromName) || /you\s*\(myself\)/i.test(targetFromName);

@@ -113,6 +113,8 @@ const getEntries = async (req, res) => {
         }
         return {
           $or: [
+            { fromReceive: { $regex: name, $options: 'i' } },
+            { EntryCreator: { $regex: name, $options: 'i' } },
             { fromName: { $regex: name, $options: 'i' } },
             { forFromName: { $regex: name, $options: 'i' } },
             { forName: { $regex: name, $options: 'i' } },
@@ -133,6 +135,8 @@ const getEntries = async (req, res) => {
     if (search && search.trim()) {
       andConditions.push({
         $or: [
+          { fromReceive: { $regex: search.trim(), $options: 'i' } },
+          { EntryCreator: { $regex: search.trim(), $options: 'i' } },
           { fromName: { $regex: search.trim(), $options: 'i' } },
           { forFromName: { $regex: search.trim(), $options: 'i' } },
           { forName: { $regex: search.trim(), $options: 'i' } },
@@ -161,11 +165,15 @@ const getEntries = async (req, res) => {
     const formatted = entries.map((e) => {
       const obj = e.toObject ? e.toObject({ virtuals: true }) : { ...e };
       const isCreator = !obj.creatorUserId || String(obj.creatorUserId) === String(req.user._id);
+      const entryCreatorName = obj.EntryCreator || (isCreator ? (req.user.fullName || 'You') : 'Participant');
+      const receiveFromName = obj.fromReceive || obj.fromName || obj.forFromName || '';
       return {
         ...obj,
-        fromName: obj.fromName || obj.forFromName,
-        forName: obj.forName || req.user.fullName || 'You',
-        forFromName: obj.fromName || obj.forFromName,
+        EntryCreator: entryCreatorName,
+        fromReceive: receiveFromName,
+        fromName: receiveFromName,
+        forName: entryCreatorName,
+        forFromName: receiveFromName,
         canEdit: isCreator,
         canDelete: isCreator,
         isCreator,
@@ -209,6 +217,8 @@ const createEntry = async (req, res) => {
 
       const singleEntry = new Entry({
         userId: req.user._id,
+        EntryCreator: req.user.fullName || 'You',
+        fromReceive: singleName,
         fromName: singleName,
         forName: req.user.fullName || 'You',
         forFromName: singleName,
@@ -264,6 +274,8 @@ const createEntry = async (req, res) => {
 
         const recipientToPay = new ToPay({
           userId: resolvedMemberId,
+          EntryCreator: creatorDisplayName,
+          toPay: singleName,
           fromName: creatorDisplayName,
           forName: singleName,
           forFromName: creatorDisplayName,
@@ -357,6 +369,8 @@ const createEntry = async (req, res) => {
 
       const memberEntry = new Entry({
         userId: req.user._id,
+        EntryCreator: req.user.fullName || 'You',
+        fromReceive: memberName,
         fromName: memberName,
         forName: req.user.fullName || 'You',
         forFromName: memberName,
@@ -395,6 +409,8 @@ const createEntry = async (req, res) => {
 
         const recipientToPay = new ToPay({
           userId: resolvedMemberId,
+          EntryCreator: creatorDisplayName,
+          toPay: memberName,
           fromName: creatorDisplayName,
           forName: memberName,
           forFromName: creatorDisplayName,
@@ -473,7 +489,7 @@ const createEntry = async (req, res) => {
 
       await ForSelf.create({
         userId: req.user._id,
-        fromName: "Myself (You)",
+        fromName: req.user.fullName || "Deep Bhimani",
         type: "Expense",
         amount: myAmount,
         date: entryDate,
@@ -724,6 +740,7 @@ const updateEntry = async (req, res) => {
 
     // NON-SPLIT (SINGLE) ENTRY:
     if (targetFromName) {
+      entry.fromReceive = targetFromName;
       entry.fromName = targetFromName;
       entry.forFromName = targetFromName;
       const isMine = /myself/i.test(targetFromName) || /you\s*\(myself\)/i.test(targetFromName);
