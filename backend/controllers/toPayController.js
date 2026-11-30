@@ -513,7 +513,7 @@ const getSplitGroupEntries = async (req, res) => {
 // @route   PUT /api/to-pay/:id
 const updateToPayEntry = async (req, res) => {
   try {
-    const { forFromName, type, status, paymentStatus, amount, date, time, description, totalAmount } = req.body;
+    const { forFromName, memberId, type, status, paymentStatus, amount, date, time, description, totalAmount } = req.body;
 
     const entry = await ToPay.findOne({ _id: req.params.id, userId: req.user._id });
     if (!entry) {
@@ -536,8 +536,15 @@ const updateToPayEntry = async (req, res) => {
     // If the entry was auto-settled and amount or member changed, recalculate settlement group
     const wasAutoSettled = Boolean(entry.isAutoSettled);
     let groupUnsettled = false;
-    if (wasAutoSettled && (amount !== undefined || memberId !== undefined)) {
-      groupUnsettled = await handleAutoSettledEntryUpdate(entry, amount, memberId);
+    let targetMemberId = memberId;
+    if (!targetMemberId && forFromName && forFromName !== entry.forFromName) {
+      const isMine = /myself/i.test(forFromName) || /you\s*\(myself\)/i.test(forFromName);
+      if (!isMine) {
+        targetMemberId = await resolveOrCreateMember(forFromName, req.user);
+      }
+    }
+    if (wasAutoSettled && (amount !== undefined || targetMemberId !== undefined)) {
+      groupUnsettled = await handleAutoSettledEntryUpdate(entry, amount, targetMemberId);
       if (groupUnsettled) {
         entry.isAutoSettled = false;
         entry.settlementGroupId = null;
@@ -716,7 +723,7 @@ const updateToPayEntry = async (req, res) => {
       entry.forFromName = forFromName;
       const isMine = /myself/i.test(forFromName) || /you\s*\(myself\)/i.test(forFromName);
       entry.isMine = isMine;
-      entry.memberId = isMine ? null : await resolveOrCreateMember(forFromName, req.user);
+      entry.memberId = isMine ? null : (targetMemberId || (await resolveOrCreateMember(forFromName, req.user)));
     }
 
     if (nextType) {
@@ -724,7 +731,7 @@ const updateToPayEntry = async (req, res) => {
       entry.status = nextType;
     }
 
-    if (nextPaymentStatus) {
+    if (!groupUnsettled && nextPaymentStatus) {
       entry.paymentStatus = nextPaymentStatus;
       entry.status = nextPaymentStatus;
     }

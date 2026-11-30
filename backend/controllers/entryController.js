@@ -499,7 +499,7 @@ const getSplitGroupEntries = async (req, res) => {
 // @route   PUT /api/entries/:id
 const updateEntry = async (req, res) => {
   try {
-    const { forFromName, status, type, paymentStatus, amount, totalAmount, date, time, description } = req.body;
+    const { forFromName, memberId, status, type, paymentStatus, amount, totalAmount, date, time, description } = req.body;
     const entry = await Entry.findOne({ _id: req.params.id, userId: req.user._id });
 
     if (!entry) {
@@ -522,8 +522,15 @@ const updateEntry = async (req, res) => {
     // If the entry was auto-settled and amount or member changed, recalculate settlement group
     const wasAutoSettled = Boolean(entry.isAutoSettled);
     let groupUnsettled = false;
-    if (wasAutoSettled && (amount !== undefined || memberId !== undefined)) {
-      groupUnsettled = await handleAutoSettledEntryUpdate(entry, amount, memberId);
+    let targetMemberId = memberId;
+    if (!targetMemberId && forFromName && forFromName !== entry.forFromName) {
+      const isMine = /myself/i.test(forFromName) || /you\s*\(myself\)/i.test(forFromName);
+      if (!isMine) {
+        targetMemberId = await resolveOrCreateMember(forFromName, req.user);
+      }
+    }
+    if (wasAutoSettled && (amount !== undefined || targetMemberId !== undefined)) {
+      groupUnsettled = await handleAutoSettledEntryUpdate(entry, amount, targetMemberId);
       if (groupUnsettled) {
         entry.isAutoSettled = false;
         entry.settlementGroupId = null;
@@ -702,7 +709,7 @@ const updateEntry = async (req, res) => {
       entry.forFromName = forFromName;
       const isMine = /myself/i.test(forFromName) || /you\s*\(myself\)/i.test(forFromName);
       if (!isMine) {
-        const resolvedId = await resolveOrCreateMember(forFromName, req.user);
+        const resolvedId = targetMemberId || (await resolveOrCreateMember(forFromName, req.user));
         if (resolvedId) entry.memberId = resolvedId;
       } else {
         entry.memberId = null;
@@ -712,7 +719,7 @@ const updateEntry = async (req, res) => {
       entry.type = entryType;
       entry.status = entryType;
     }
-    if (entryPaymentStatus) {
+    if (!groupUnsettled && entryPaymentStatus) {
       entry.paymentStatus = entryPaymentStatus;
     }
     if (amount !== undefined) entry.amount = Math.trunc(Number(amount));

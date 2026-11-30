@@ -221,7 +221,7 @@ const EditToPayModal = ({ open, onClose, entry, onEntryUpdated }) => {
         const lower = msg.toLowerCase();
         if (lower.includes("amount")) {
           setErrors((prev) => ({ ...prev, amount: msg }));
-        } else if (lower.includes("member") || lower.includes("name")) {
+        } else if (lower.includes("member name") || lower.includes("forfromname") || lower.includes("name is required")) {
           setErrors((prev) => ({ ...prev, forFromName: msg }));
         } else {
           setError(msg);
@@ -232,7 +232,7 @@ const EditToPayModal = ({ open, onClose, entry, onEntryUpdated }) => {
       const lower = msg.toLowerCase();
       if (lower.includes("amount")) {
         setErrors((prev) => ({ ...prev, amount: msg }));
-      } else if (lower.includes("member") || lower.includes("name")) {
+      } else if (lower.includes("member name") || lower.includes("forfromname") || lower.includes("name is required")) {
         setErrors((prev) => ({ ...prev, forFromName: msg }));
       } else {
         setError(msg);
@@ -314,7 +314,9 @@ const EditToPayModal = ({ open, onClose, entry, onEntryUpdated }) => {
             inputRef={memberInputRef}
             error={Boolean(errors.forFromName)}
             helperText={
-              errors.forFromName
+              typeof errors.forFromName === 'string'
+                ? errors.forFromName
+                : errors.forFromName
                 ? "Member name is required."
                 : isSplit
                 ? "Participant name in this split group"
