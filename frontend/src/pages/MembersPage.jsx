@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
-import { Box, Typography, Button, Paper, Checkbox, Chip, IconButton, Menu, MenuItem, CircularProgress, TablePagination, Tooltip, Alert, Dialog, DialogTitle, DialogContent, DialogActions, Divider, Fab, Stack, Avatar } from "@mui/material";
+import { Box, Typography, Button, Paper, Checkbox, FormControlLabel, Chip, IconButton, Menu, MenuItem, CircularProgress, TablePagination, Tooltip, Alert, Dialog, DialogTitle, DialogContent, DialogActions, Divider, Fab, Stack, Avatar } from "@mui/material";
 import PersonAddIcon from "@mui/icons-material/PersonAdd";
 import EditIcon from "@mui/icons-material/Edit";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
@@ -54,11 +54,13 @@ const MembersPage = () => {
     loadingSummary: false,
     member: null,
     summary: null,
+    confirmWithEntries: false,
   });
   const [bulkDeleteState, setBulkDeleteState] = useState({
     open: false,
     loadingSummary: false,
     summary: null,
+    confirmWithEntries: false,
   });
   const [actionLoading, setActionLoading] = useState(false);
 
@@ -262,6 +264,7 @@ const MembersPage = () => {
       open: true,
       loadingSummary: true,
       member,
+      confirmWithEntries: false,
       summary: memberHasEntries
         ? {
             hasEntries: true,
@@ -311,7 +314,7 @@ const MembersPage = () => {
     }
   };
 
-  // Confirm delete single member (hard blocked if member has active entries)
+  // Confirm delete single member (supports deleting member + associated entries when confirmed)
   const handleConfirmSingleDelete = async () => {
     if (!singleDeleteState.member) return;
     const memberHasEntries =
@@ -320,11 +323,11 @@ const MembersPage = () => {
       (Number(singleDeleteState.member?.pendingReceiveAmount) || 0) > 0 ||
       (Number(singleDeleteState.member?.pendingPayAmount) || 0) > 0;
 
-    if (memberHasEntries) {
+    if (memberHasEntries && !singleDeleteState.confirmWithEntries) {
       setSnackbar({
         open: true,
-        message: "Cannot delete member because they have associated entries. Please delete or settle all their entries first.",
-        severity: "error",
+        message: "Please confirm deleting the member along with all associated entries.",
+        severity: "warning",
       });
       return;
     }
@@ -332,13 +335,13 @@ const MembersPage = () => {
     const deletedId = singleDeleteState.member._id;
     try {
       setActionLoading(true);
-      const res = await memberService.deleteMember(deletedId);
+      const res = await memberService.deleteMember(deletedId, Boolean(memberHasEntries));
       setSnackbar({
         open: true,
         message: res.message || "Member deleted successfully.",
         severity: "success",
       });
-      setSingleDeleteState({ open: false, loadingSummary: false, member: null, summary: null });
+      setSingleDeleteState({ open: false, loadingSummary: false, member: null, summary: null, confirmWithEntries: false });
       setSelectedIds((prev) => prev.filter((id) => id !== deletedId));
       setMembers((prev) => prev.filter((m) => m._id !== deletedId));
       fetchMembers();
@@ -381,6 +384,7 @@ const MembersPage = () => {
     setBulkDeleteState({
       open: true,
       loadingSummary: true,
+      confirmWithEntries: false,
       summary: anySelectedHasEntries
         ? {
             hasEntries: true,
@@ -399,11 +403,11 @@ const MembersPage = () => {
     try {
       const res = await memberService.getBulkEntriesSummary(selectedIds);
       if (res.success) {
-        setBulkDeleteState({
-          open: true,
+        setBulkDeleteState((prev) => ({
+          ...prev,
           loadingSummary: false,
           summary: res.data,
-        });
+        }));
       } else {
         setBulkDeleteState((prev) => ({
           ...prev,
@@ -435,27 +439,39 @@ const MembersPage = () => {
     }
   };
 
-  // Confirm bulk delete members (hard blocked if any selected member has active entries)
+  // Confirm bulk delete members (supports deleting selected members + associated entries when confirmed)
   const handleConfirmBulkDelete = async () => {
     if (selectedIds.length === 0) return;
-    if (bulkDeleteState.summary?.hasEntries) {
+    const anySelectedHasEntries =
+      bulkDeleteState.summary?.hasEntries ||
+      selectedIds.some((id) => {
+        const m = members.find((row) => row._id === id);
+        return (
+          (Number(m?.totalEntries) || 0) > 0 ||
+          (Number(m?.pendingReceiveAmount) || 0) > 0 ||
+          (Number(m?.pendingPayAmount) || 0) > 0
+        );
+      });
+
+    if (anySelectedHasEntries && !bulkDeleteState.confirmWithEntries) {
       setSnackbar({
         open: true,
-        message: "Cannot delete selected members because one or more have active entries. Please delete or settle their entries first.",
-        severity: "error",
+        message: "Please confirm deleting selected members along with all associated entries.",
+        severity: "warning",
       });
       return;
     }
+
     const idsToDelete = [...selectedIds];
     try {
       setActionLoading(true);
-      const res = await memberService.bulkDelete(idsToDelete);
+      const res = await memberService.bulkDelete(idsToDelete, Boolean(anySelectedHasEntries));
       setSnackbar({
         open: true,
         message: res.message || `${idsToDelete.length} members deleted.`,
         severity: "success",
       });
-      setBulkDeleteState({ open: false, loadingSummary: false, summary: null });
+      setBulkDeleteState({ open: false, loadingSummary: false, summary: null, confirmWithEntries: false });
       setSelectedIds([]);
       setMembers((prev) => prev.filter((m) => !idsToDelete.includes(m._id)));
       fetchMembers();
@@ -576,6 +592,25 @@ const MembersPage = () => {
 
   const isAllSelected = selectableMembers.length > 0 && selectableMembers.every((m) => selectedIds.includes(m._id));
   const isIndeterminate = selectedIds.length > 0 && !isAllSelected;
+
+  const singleDeleteHasEntries = Boolean(
+    singleDeleteState.summary?.hasEntries ||
+      (Number(singleDeleteState.member?.totalEntries) || 0) > 0 ||
+      (Number(singleDeleteState.member?.pendingReceiveAmount) || 0) > 0 ||
+      (Number(singleDeleteState.member?.pendingPayAmount) || 0) > 0
+  );
+
+  const bulkDeleteHasEntries = Boolean(
+    bulkDeleteState.summary?.hasEntries ||
+      selectedIds.some((id) => {
+        const m = members.find((row) => row._id === id);
+        return (
+          (Number(m?.totalEntries) || 0) > 0 ||
+          (Number(m?.pendingReceiveAmount) || 0) > 0 ||
+          (Number(m?.pendingPayAmount) || 0) > 0
+        );
+      })
+  );
 
   return (
     <Box sx={{ p: { xs: 1.5, sm: 2.5, md: 3 }, maxWidth: 1200, mx: 'auto', width: '100%', boxSizing: 'border-box' }}>
@@ -1199,14 +1234,11 @@ const MembersPage = () => {
                 Checking member's associated entries...
               </Typography>
             </Box>
-          ) : (singleDeleteState.summary?.hasEntries || (Number(singleDeleteState.member?.totalEntries) || 0) > 0 || (Number(singleDeleteState.member?.pendingReceiveAmount) || 0) > 0 || (Number(singleDeleteState.member?.pendingPayAmount) || 0) > 0) ? (
+          ) : singleDeleteHasEntries ? (
             <>
-              {/* Has entries: Block deletion alert */}
-              <Alert severity="error" sx={{ fontWeight: 500 }}>
-                <strong>Cannot Delete Member:</strong> <strong>{capitalizeName(singleDeleteState.member?.fullName)}</strong> has <strong>{singleDeleteState.summary?.entryCount || singleDeleteState.member?.totalEntries || 1} associated entry/entries</strong>{singleDeleteState.summary?.totalAmount || singleDeleteState.member?.pendingReceiveAmount ? ` (totaling ₹ ${formatAmount(singleDeleteState.summary?.totalAmount || singleDeleteState.member?.pendingReceiveAmount || 0)})` : ''}.
-                <Typography variant="caption" sx={{ display: "block", mt: 0.5 }}>
-                  Members with active entries cannot be deleted. Please delete or settle all of their entries first.
-                </Typography>
+              {/* Has entries: Warning + Confirm Delete With Entries option */}
+              <Alert severity="warning" sx={{ fontWeight: 500 }}>
+                <strong>Warning:</strong> <strong>{capitalizeName(singleDeleteState.member?.fullName)}</strong> has <strong>{singleDeleteState.summary?.entryCount || singleDeleteState.member?.totalEntries || 1} associated entry/entries</strong>{singleDeleteState.summary?.totalAmount || singleDeleteState.member?.pendingReceiveAmount ? ` (totaling ₹ ${formatAmount(singleDeleteState.summary?.totalAmount || singleDeleteState.member?.pendingReceiveAmount || 0)})` : ''}.
               </Alert>
 
               {singleDeleteState.summary?.entries && singleDeleteState.summary.entries.length > 0 && (
@@ -1264,9 +1296,26 @@ const MembersPage = () => {
                 </Box>
               )}
 
-              <Typography variant="body2" color="text.secondary">
-                To delete this member, please delete or settle their associated transactions first.
-              </Typography>
+              <Box sx={{ p: 1.5, bgcolor: "#fef2f2", borderRadius: 2, border: "1px solid #fecaca" }}>
+                <Typography variant="body2" sx={{ color: "#991b1b", fontWeight: 600, mb: 0.5 }}>
+                  Note: If you delete this member, all {singleDeleteState.summary?.entryCount || singleDeleteState.member?.totalEntries || ""} associated entries will also be permanently deleted. This action cannot be undone.
+                </Typography>
+                <FormControlLabel
+                  control={
+                    <Checkbox
+                      size="small"
+                      color="error"
+                      checked={Boolean(singleDeleteState.confirmWithEntries)}
+                      onChange={(e) => setSingleDeleteState((prev) => ({ ...prev, confirmWithEntries: e.target.checked }))}
+                    />
+                  }
+                  label={
+                    <Typography variant="body2" sx={{ fontWeight: 600, color: "text.primary" }}>
+                      Confirm delete member along with all associated entries
+                    </Typography>
+                  }
+                />
+              </Box>
             </>
           ) : (
             <>
@@ -1290,22 +1339,28 @@ const MembersPage = () => {
           <Button
             onClick={() => setSingleDeleteState((prev) => ({ ...prev, open: false }))}
             disabled={actionLoading}
-            color={(singleDeleteState.summary?.hasEntries || (Number(singleDeleteState.member?.totalEntries) || 0) > 0 || (Number(singleDeleteState.member?.pendingReceiveAmount) || 0) > 0 || (Number(singleDeleteState.member?.pendingPayAmount) || 0) > 0) ? "primary" : "inherit"}
-            variant={(singleDeleteState.summary?.hasEntries || (Number(singleDeleteState.member?.totalEntries) || 0) > 0 || (Number(singleDeleteState.member?.pendingReceiveAmount) || 0) > 0 || (Number(singleDeleteState.member?.pendingPayAmount) || 0) > 0) ? "contained" : "text"}
+            color="inherit"
+            variant="text"
           >
-            {(singleDeleteState.summary?.hasEntries || (Number(singleDeleteState.member?.totalEntries) || 0) > 0 || (Number(singleDeleteState.member?.pendingReceiveAmount) || 0) > 0 || (Number(singleDeleteState.member?.pendingPayAmount) || 0) > 0) ? "Close" : "Cancel"}
+            Cancel
           </Button>
-          {!(singleDeleteState.summary?.hasEntries || (Number(singleDeleteState.member?.totalEntries) || 0) > 0 || (Number(singleDeleteState.member?.pendingReceiveAmount) || 0) > 0 || (Number(singleDeleteState.member?.pendingPayAmount) || 0) > 0) && (
-            <Button
-              onClick={handleConfirmSingleDelete}
-              color="error"
-              variant="contained"
-              disabled={actionLoading || singleDeleteState.loadingSummary}
-              startIcon={actionLoading ? <CircularProgress size={18} /> : <DeleteOutlineIcon />}
-            >
-              {actionLoading ? "Deleting..." : "Delete Member"}
-            </Button>
-          )}
+          <Button
+            onClick={handleConfirmSingleDelete}
+            color="error"
+            variant="contained"
+            disabled={
+              actionLoading ||
+              singleDeleteState.loadingSummary ||
+              (singleDeleteHasEntries && !singleDeleteState.confirmWithEntries)
+            }
+            startIcon={actionLoading ? <CircularProgress size={18} /> : <DeleteOutlineIcon />}
+          >
+            {actionLoading
+              ? "Deleting..."
+              : singleDeleteHasEntries
+              ? "Confirm Delete"
+              : "Delete Member"}
+          </Button>
         </DialogActions>
       </Dialog>
 
@@ -1347,14 +1402,11 @@ const MembersPage = () => {
                 Checking selected members' associated entries...
               </Typography>
             </Box>
-          ) : (bulkDeleteState.summary?.hasEntries || selectedIds.some((id) => (Number(members.find((row) => row._id === id)?.totalEntries) || 0) > 0 || (Number(members.find((row) => row._id === id)?.pendingReceiveAmount) || 0) > 0 || (Number(members.find((row) => row._id === id)?.pendingPayAmount) || 0) > 0)) ? (
+          ) : bulkDeleteHasEntries ? (
             <>
-              {/* Has entries: Block bulk deletion alert */}
-              <Alert severity="error" sx={{ fontWeight: 500 }}>
-                <strong>Cannot Delete Members:</strong> One or more selected members have <strong>{bulkDeleteState.summary?.entryCount || 1} associated entry/entries</strong>{bulkDeleteState.summary?.totalAmount ? ` (totaling ₹ ${formatAmount(bulkDeleteState.summary.totalAmount)})` : ''}.
-                <Typography variant="caption" sx={{ display: "block", mt: 0.5 }}>
-                  Members with active entries cannot be deleted. Please delete or settle their entries first.
-                </Typography>
+              {/* Has entries: Warning + Confirm Bulk Delete With Entries option */}
+              <Alert severity="warning" sx={{ fontWeight: 500 }}>
+                <strong>Warning:</strong> One or more selected members have <strong>{bulkDeleteState.summary?.entryCount || 1} associated entry/entries</strong>{bulkDeleteState.summary?.totalAmount ? ` (totaling ₹ ${formatAmount(bulkDeleteState.summary.totalAmount)})` : ''}.
               </Alert>
 
               {bulkDeleteState.summary?.memberSummary && bulkDeleteState.summary.memberSummary.length > 0 && (
@@ -1400,9 +1452,26 @@ const MembersPage = () => {
                 </Box>
               )}
 
-              <Typography variant="body2" color="text.secondary">
-                Please deselect members who have entries or delete/settle their entries before deleting.
-              </Typography>
+              <Box sx={{ p: 1.5, bgcolor: "#fef2f2", borderRadius: 2, border: "1px solid #fecaca" }}>
+                <Typography variant="body2" sx={{ color: "#991b1b", fontWeight: 600, mb: 0.5 }}>
+                  Note: If you delete the selected members, all {bulkDeleteState.summary?.entryCount || ""} associated entries will also be permanently deleted. This action cannot be undone.
+                </Typography>
+                <FormControlLabel
+                  control={
+                    <Checkbox
+                      size="small"
+                      color="error"
+                      checked={Boolean(bulkDeleteState.confirmWithEntries)}
+                      onChange={(e) => setBulkDeleteState((prev) => ({ ...prev, confirmWithEntries: e.target.checked }))}
+                    />
+                  }
+                  label={
+                    <Typography variant="body2" sx={{ fontWeight: 600, color: "text.primary" }}>
+                      Confirm delete selected members along with all associated entries
+                    </Typography>
+                  }
+                />
+              </Box>
             </>
           ) : (
             <>
@@ -1426,22 +1495,28 @@ const MembersPage = () => {
           <Button
             onClick={() => setBulkDeleteState((prev) => ({ ...prev, open: false }))}
             disabled={actionLoading}
-            color={(bulkDeleteState.summary?.hasEntries || selectedIds.some((id) => (Number(members.find((row) => row._id === id)?.totalEntries) || 0) > 0 || (Number(members.find((row) => row._id === id)?.pendingReceiveAmount) || 0) > 0 || (Number(members.find((row) => row._id === id)?.pendingPayAmount) || 0) > 0)) ? "primary" : "inherit"}
-            variant={(bulkDeleteState.summary?.hasEntries || selectedIds.some((id) => (Number(members.find((row) => row._id === id)?.totalEntries) || 0) > 0 || (Number(members.find((row) => row._id === id)?.pendingReceiveAmount) || 0) > 0 || (Number(members.find((row) => row._id === id)?.pendingPayAmount) || 0) > 0)) ? "contained" : "text"}
+            color="inherit"
+            variant="text"
           >
-            {(bulkDeleteState.summary?.hasEntries || selectedIds.some((id) => (Number(members.find((row) => row._id === id)?.totalEntries) || 0) > 0 || (Number(members.find((row) => row._id === id)?.pendingReceiveAmount) || 0) > 0 || (Number(members.find((row) => row._id === id)?.pendingPayAmount) || 0) > 0)) ? "Close" : "Cancel"}
+            Cancel
           </Button>
-          {!(bulkDeleteState.summary?.hasEntries || selectedIds.some((id) => (Number(members.find((row) => row._id === id)?.totalEntries) || 0) > 0 || (Number(members.find((row) => row._id === id)?.pendingReceiveAmount) || 0) > 0 || (Number(members.find((row) => row._id === id)?.pendingPayAmount) || 0) > 0)) && (
-            <Button
-              onClick={handleConfirmBulkDelete}
-              color="error"
-              variant="contained"
-              disabled={actionLoading || bulkDeleteState.loadingSummary}
-              startIcon={actionLoading ? <CircularProgress size={18} /> : <DeleteOutlineIcon />}
-            >
-              {actionLoading ? "Deleting..." : `Delete ${selectedIds.length} Members`}
-            </Button>
-          )}
+          <Button
+            onClick={handleConfirmBulkDelete}
+            color="error"
+            variant="contained"
+            disabled={
+              actionLoading ||
+              bulkDeleteState.loadingSummary ||
+              (bulkDeleteHasEntries && !bulkDeleteState.confirmWithEntries)
+            }
+            startIcon={actionLoading ? <CircularProgress size={18} /> : <DeleteOutlineIcon />}
+          >
+            {actionLoading
+              ? "Deleting..."
+              : bulkDeleteHasEntries
+              ? `Confirm Delete (${selectedIds.length})`
+              : `Delete ${selectedIds.length} Members`}
+          </Button>
         </DialogActions>
       </Dialog>
 

@@ -784,10 +784,64 @@ const getBulkMembersEntriesSummary = async (req, res) => {
   }
 };
 
-// @desc    Delete single member (blocked if member has any entries)
+// Helper to delete all entries belonging to reqUserId for a specific member (and their non-split sync mirrors)
+const deleteUserScopedMemberEntries = async (reqUserId, currentUser, member) => {
+  const { query: checkQuery } = buildUserScopedMemberEntryQuery(reqUserId, currentUser, member);
+  const [receiveEntries, payEntries] = await Promise.all([
+    Entry.find(checkQuery).select('_id splitGroupId isSplit creatorUserId').lean(),
+    ToPay.find(checkQuery).select('_id splitGroupId isSplit creatorUserId').lean(),
+  ]);
+
+  const syncGroupIds = [...receiveEntries, ...payEntries]
+    .filter(
+      (e) =>
+        e.splitGroupId &&
+        !e.isSplit &&
+        (!e.creatorUserId || String(e.creatorUserId) === String(reqUserId))
+    )
+    .map((e) => e.splitGroupId);
+
+  await Promise.all([Entry.deleteMany(checkQuery), ToPay.deleteMany(checkQuery)]);
+
+  if (syncGroupIds.length > 0) {
+    await Promise.all([
+      Entry.deleteMany({ splitGroupId: { $in: syncGroupIds } }),
+      ToPay.deleteMany({ splitGroupId: { $in: syncGroupIds } }),
+    ]);
+  }
+};
+
+// Helper to remove member IDs and custom directory metadata from currentUser
+const removeMembersFromDirectory = async (currentUser, memberIds) => {
+  if (!currentUser || !memberIds || memberIds.length === 0) return;
+  const idSet = new Set(memberIds.map((id) => String(id)));
+
+  if (currentUser.members) {
+    currentUser.members = currentUser.members.filter((id) => !idSet.has(String(id)));
+  }
+  idSet.forEach((idStr) => {
+    if (currentUser.memberCustomNames && typeof currentUser.memberCustomNames.delete === 'function') {
+      currentUser.memberCustomNames.delete(idStr);
+    }
+    if (currentUser.memberCustomPhoneNumbers && typeof currentUser.memberCustomPhoneNumbers.delete === 'function') {
+      currentUser.memberCustomPhoneNumbers.delete(idStr);
+    }
+    if (currentUser.memberInviteDates && typeof currentUser.memberInviteDates.delete === 'function') {
+      currentUser.memberInviteDates.delete(idStr);
+    }
+  });
+  await currentUser.save();
+};
+
+// @desc    Delete single member (blocked if member has entries unless deleteWithEntries=true)
 // @route   DELETE /api/members/:id
 const deleteMember = async (req, res) => {
   try {
+    const deleteWithEntries =
+      req.query?.deleteWithEntries === 'true' ||
+      req.query?.deleteWithEntries === true ||
+      Boolean(req.body?.deleteWithEntries);
+
     const member = await Member.findById(req.params.id);
     if (!member) {
       return res.status(404).json({ success: false, message: 'Member not found.' });
@@ -808,7 +862,7 @@ const deleteMember = async (req, res) => {
       });
     }
 
-    // 2. Prevent deletion if this member has any existing entries (in Entry or ToPay)
+    // 2. Check existing entries (in Entry or ToPay)
     const currentUser = await getOrSyncCurrentUser(req.user);
     const { query: checkQuery, customName } = buildUserScopedMemberEntryQuery(
       req.user._id,
@@ -821,34 +875,27 @@ const deleteMember = async (req, res) => {
       ToPay.exists(checkQuery),
     ]);
 
-    if (hasReceive || hasPay) {
+    const hadEntries = Boolean(hasReceive || hasPay);
+    if (hadEntries && !deleteWithEntries) {
       return res.status(400).json({
         success: false,
         hasEntries: true,
-        message: `Cannot delete member '${customName || member.fullName}' because they have associated entries. Please delete or settle all their entries first.`,
+        message: `Cannot delete member '${customName || member.fullName}' because they have associated entries. Please confirm deleting entries or settle them first.`,
       });
     }
 
-    // Only remove from this specific user's members directory
-    if (currentUser) {
-      if (currentUser.members) {
-        currentUser.members = currentUser.members.filter((id) => String(id) !== String(member._id));
-      }
-      if (currentUser.memberCustomNames && typeof currentUser.memberCustomNames.delete === 'function') {
-        currentUser.memberCustomNames.delete(String(member._id));
-      }
-      if (currentUser.memberCustomPhoneNumbers && typeof currentUser.memberCustomPhoneNumbers.delete === 'function') {
-        currentUser.memberCustomPhoneNumbers.delete(String(member._id));
-      }
-      if (currentUser.memberInviteDates && typeof currentUser.memberInviteDates.delete === 'function') {
-        currentUser.memberInviteDates.delete(String(member._id));
-      }
-      await currentUser.save();
+    if (hadEntries && deleteWithEntries) {
+      await deleteUserScopedMemberEntries(req.user._id, currentUser, member);
     }
+
+    // Only remove from this specific user's members directory
+    await removeMembersFromDirectory(currentUser, [member._id]);
 
     res.json({
       success: true,
-      message: `Member '${customName || member.fullName}' deleted successfully.`,
+      message: hadEntries
+        ? `Member '${customName || member.fullName}' and their associated entries deleted successfully.`
+        : `Member '${customName || member.fullName}' deleted successfully.`,
       deletedMemberName: customName || member.fullName,
     });
   } catch (error) {
@@ -856,11 +903,11 @@ const deleteMember = async (req, res) => {
   }
 };
 
-// @desc    Bulk delete members (blocked if any selected member has entries)
+// @desc    Bulk delete members (blocked if any selected member has entries unless deleteWithEntries=true)
 // @route   POST /api/members/bulk-delete
 const bulkDeleteMembers = async (req, res) => {
   try {
-    const { ids } = req.body;
+    const { ids, deleteWithEntries = false } = req.body;
     if (!ids || !Array.isArray(ids) || ids.length === 0) {
       return res.status(400).json({ success: false, message: 'No members selected.' });
     }
@@ -873,7 +920,7 @@ const bulkDeleteMembers = async (req, res) => {
 
     // Check which members have entries
     const membersWithEntries = [];
-    const safeToDeleteIds = [];
+    const membersWithEntriesDocs = [];
 
     for (const m of members) {
       const { query: q, customName: custName } = buildUserScopedMemberEntryQuery(
@@ -884,47 +931,38 @@ const bulkDeleteMembers = async (req, res) => {
       const [rExists, pExists] = await Promise.all([Entry.exists(q), ToPay.exists(q)]);
       if (rExists || pExists) {
         membersWithEntries.push(custName || m.fullName);
-      } else {
-        safeToDeleteIds.push(String(m._id));
+        membersWithEntriesDocs.push(m);
       }
     }
 
-    if (membersWithEntries.length > 0) {
+    if (membersWithEntries.length > 0 && !deleteWithEntries) {
       return res.status(400).json({
         success: false,
         hasEntries: true,
         membersWithEntries,
-        message: `Cannot delete member(s) with active entries: ${membersWithEntries.join(', ')}. Please delete or settle their entries first.`,
+        message: `Cannot delete member(s) with active entries: ${membersWithEntries.join(', ')}. Please confirm deleting entries or settle them first.`,
       });
     }
 
-    if (safeToDeleteIds.length === 0) {
+    if (members.length === 0) {
       return res.status(400).json({ success: false, message: 'No eligible members to delete.' });
     }
 
-    if (currentUser) {
-      const validStrSet = new Set(safeToDeleteIds);
-      if (currentUser.members) {
-        currentUser.members = currentUser.members.filter((id) => !validStrSet.has(String(id)));
+    if (membersWithEntriesDocs.length > 0 && deleteWithEntries) {
+      for (const m of membersWithEntriesDocs) {
+        await deleteUserScopedMemberEntries(req.user._id, currentUser, m);
       }
-      validStrSet.forEach((vId) => {
-        if (currentUser.memberCustomNames && typeof currentUser.memberCustomNames.delete === 'function') {
-          currentUser.memberCustomNames.delete(vId);
-        }
-        if (currentUser.memberCustomPhoneNumbers && typeof currentUser.memberCustomPhoneNumbers.delete === 'function') {
-          currentUser.memberCustomPhoneNumbers.delete(vId);
-        }
-        if (currentUser.memberInviteDates && typeof currentUser.memberInviteDates.delete === 'function') {
-          currentUser.memberInviteDates.delete(vId);
-        }
-      });
-      await currentUser.save();
     }
+
+    const deletedIds = members.map((m) => String(m._id));
+    await removeMembersFromDirectory(currentUser, deletedIds);
 
     res.json({
       success: true,
-      message: `${safeToDeleteIds.length} member(s) deleted successfully.`,
-      deletedMembersCount: safeToDeleteIds.length,
+      message: membersWithEntries.length > 0
+        ? `${deletedIds.length} member(s) and their associated entries deleted successfully.`
+        : `${deletedIds.length} member(s) deleted successfully.`,
+      deletedMembersCount: deletedIds.length,
     });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
