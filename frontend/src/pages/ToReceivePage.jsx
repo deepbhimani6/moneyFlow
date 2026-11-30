@@ -61,9 +61,9 @@ const getStatusChip = (status, onToggle, disabled = false) => {
       clickable={!disabled}
       onClick={disabled ? undefined : onToggle}
       sx={{
-        cursor: disabled ? "not-allowed" : "pointer",
+        cursor: disabled ? "default" : "pointer",
         fontWeight: 600,
-        opacity: disabled ? 0.75 : 1,
+        opacity: disabled ? 0.85 : 1,
       }}
     />
   );
@@ -227,7 +227,7 @@ const ToReceivePage = () => {
     [selectedEntries]
   );
   const validStatusChangeEntries = useMemo(
-    () => selectedEntries.filter((e) => e.canEdit !== false && !e.isAutoSettled),
+    () => selectedEntries.filter((e) => e.canEdit !== false && e.paymentStatus === "Pending" && !e.isAutoSettled),
     [selectedEntries]
   );
 
@@ -269,10 +269,10 @@ const ToReceivePage = () => {
   const handleConfirmBulkStatusChange = async () => {
     const newStatus = confirmBulkStatus.newStatus;
     if (validStatusChangeEntries.length === 0 || !newStatus) {
-      if (selectedEntries.some((e) => e.isAutoSettled)) {
+      if (selectedEntries.some((e) => e.paymentStatus === "Received" || e.isAutoSettled)) {
         setSnackbar({
           open: true,
-          message: "Status cannot be changed for auto-settled entries.",
+          message: "Settled entries cannot change status.",
           severity: "warning",
         });
       }
@@ -315,10 +315,10 @@ const ToReceivePage = () => {
   };
 
   const handleToggleStatus = async (row) => {
-    if (row.isAutoSettled) {
+    if (row.paymentStatus === "Received" || row.isAutoSettled) {
       setSnackbar({
         open: true,
-        message: "Status cannot be changed for auto-settled entries.",
+        message: "Settled entries cannot change status.",
         severity: "warning",
       });
       return;
@@ -331,8 +331,7 @@ const ToReceivePage = () => {
       });
       return;
     }
-    const current = row.paymentStatus === "Received" ? "Received" : "Pending";
-    const nextStatus = current === "Received" ? "Pending" : "Received";
+    const nextStatus = "Received";
     try {
       await entryService.updateEntry(row._id, { paymentStatus: nextStatus });
       setEntries((prev) =>
@@ -554,18 +553,14 @@ const ToReceivePage = () => {
                     <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 1, my: 1 }}>
                       <Box sx={{ display: "flex", alignItems: "center", gap: 0.75 }}>
                         {getTypeChip(rowType)}
-                        {row.isAutoSettled ? (
-                          <Tooltip title="Status cannot be changed for auto-settled entries">
-                            <span style={{ display: "inline-block", cursor: "not-allowed" }}>
-                              {getStatusChip(row.paymentStatus, undefined, true)}
-                            </span>
-                          </Tooltip>
-                        ) : row.canEdit === false ? (
+                        {row.canEdit === false ? (
                           <Tooltip title="Only the creator of this entry can change the status">
                             <span style={{ display: "inline-block", cursor: "not-allowed" }}>
                               {getStatusChip(row.paymentStatus, undefined, true)}
                             </span>
                           </Tooltip>
+                        ) : (row.paymentStatus === "Received" || row.isAutoSettled) ? (
+                          getStatusChip(row.paymentStatus, undefined, true)
                         ) : (
                           getStatusChip(row.paymentStatus, () => handleToggleStatus(row), false)
                         )}
@@ -811,18 +806,14 @@ const ToReceivePage = () => {
                     <TableCell sx={{ whiteSpace: "nowrap" }}>{formatTime(row.time)}</TableCell>
                     <TableCell>{getTypeChip(rowType)}</TableCell>
                     <TableCell>
-                      {row.isAutoSettled ? (
-                        <Tooltip title="Status cannot be changed for auto-settled entries">
-                          <span style={{ display: "inline-block", cursor: "not-allowed" }}>
-                            {getStatusChip(row.paymentStatus, undefined, true)}
-                          </span>
-                        </Tooltip>
-                      ) : row.canEdit === false ? (
+                      {row.canEdit === false ? (
                         <Tooltip title="Only the creator of this entry can change the status">
                           <span style={{ display: "inline-block", cursor: "not-allowed" }}>
                             {getStatusChip(row.paymentStatus, undefined, true)}
                           </span>
                         </Tooltip>
+                      ) : (row.paymentStatus === "Received" || row.isAutoSettled) ? (
+                        getStatusChip(row.paymentStatus, undefined, true)
                       ) : (
                         getStatusChip(row.paymentStatus, () => handleToggleStatus(row), false)
                       )}

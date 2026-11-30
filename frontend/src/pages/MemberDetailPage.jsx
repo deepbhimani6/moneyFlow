@@ -85,10 +85,11 @@ const MemberDetailPage = () => {
   };
 
   const handleToggleStatus = async (entry) => {
-    if (entry.isAutoSettled) {
+    const isSettled = entry.paymentStatus === "Received" || entry.paymentStatus === "Paid" || Boolean(entry.isAutoSettled);
+    if (isSettled) {
       setSnackbar({
         open: true,
-        message: "Status cannot be changed for auto-settled entries.",
+        message: "Settled entries cannot change status.",
         severity: "warning",
       });
       return;
@@ -105,12 +106,7 @@ const MemberDetailPage = () => {
 
     const isReceive = entry.directionType === "receive";
     const current = entry.paymentStatus;
-    let nextStatus;
-    if (isReceive) {
-      nextStatus = current === "Received" ? "Pending" : "Received";
-    } else {
-      nextStatus = current === "Paid" ? "Pending" : "Paid";
-    }
+    const nextStatus = isReceive ? "Received" : "Paid";
 
     // Optimistically update status locally immediately for instant feedback
     setData((prev) => {
@@ -159,16 +155,16 @@ const MemberDetailPage = () => {
     setBulkAnchorEl(null);
 
     const selectedEntries = entries.filter((e) => selectedIds.includes(e._id));
-    const nonAutoSettled = selectedEntries.filter((e) => !e.isAutoSettled);
-    if (nonAutoSettled.length === 0 && selectedEntries.length > 0) {
+    const pendingEntries = selectedEntries.filter((e) => e.paymentStatus === "Pending" && !e.isAutoSettled);
+    if (pendingEntries.length === 0 && selectedEntries.length > 0) {
       setSnackbar({
         open: true,
-        message: "Status cannot be changed for auto-settled entries.",
+        message: "Settled entries cannot change status.",
         severity: "warning",
       });
       return;
     }
-    const editableEntries = nonAutoSettled.filter((e) => e.canEdit !== false);
+    const editableEntries = pendingEntries.filter((e) => e.canEdit !== false);
 
     if (editableEntries.length === 0) {
       setSnackbar({
@@ -333,41 +329,40 @@ const MemberDetailPage = () => {
   };
 
   const renderStatusChip = (entry) => {
-    const isReceive = entry.directionType === "receive";
     const isPending = entry.paymentStatus === "Pending";
-    const targetNext = isReceive ? (isPending ? "Received" : "Pending") : (isPending ? "Paid" : "Pending");
-    const isAutoSettled = Boolean(entry.isAutoSettled);
-    const canChangeStatus = entry.canEdit !== false && !isAutoSettled;
+    const isSettled = !isPending || Boolean(entry.isAutoSettled);
+    const isOtherCreator = entry.canEdit === false;
+    const canChangeStatus = !isOtherCreator && !isSettled;
 
-    const tooltipTitle = isAutoSettled
-      ? "Status cannot be changed for auto-settled entries"
-      : entry.canEdit === false
-      ? "Only the creator of this entry can change the status"
-      : `Click to mark as ${targetNext}`;
-
-    return (
-      <Tooltip title={tooltipTitle}>
-        <span style={{ display: "inline-block", cursor: canChangeStatus ? "pointer" : "not-allowed" }}>
-          <Chip
-            label={entry.paymentStatus}
-            size="small"
-            color={isPending ? "warning" : "success"}
-            variant="outlined"
-            clickable={canChangeStatus}
-            onClick={canChangeStatus ? (e) => { e.stopPropagation(); handleToggleStatus(entry); } : undefined}
-            sx={{
-              height: 24,
-              fontSize: "0.74rem",
-              fontWeight: 600,
-              cursor: canChangeStatus ? "pointer" : "not-allowed",
-              opacity: canChangeStatus ? 1 : 0.8,
-              transition: "all 0.15s ease",
-              "&:hover": canChangeStatus ? { transform: "scale(1.05)" } : {},
-            }}
-          />
-        </span>
-      </Tooltip>
+    const chip = (
+      <Chip
+        label={entry.paymentStatus}
+        size="small"
+        color={isPending ? "warning" : "success"}
+        variant="outlined"
+        clickable={canChangeStatus}
+        onClick={canChangeStatus ? (e) => { e.stopPropagation(); handleToggleStatus(entry); } : undefined}
+        sx={{
+          height: 24,
+          fontSize: "0.74rem",
+          fontWeight: 600,
+          cursor: canChangeStatus ? "pointer" : isOtherCreator ? "not-allowed" : "default",
+          opacity: canChangeStatus ? 1 : 0.85,
+        }}
+      />
     );
+
+    if (isOtherCreator) {
+      return (
+        <Tooltip title="Only the creator of this entry can change the status">
+          <span style={{ display: "inline-block", cursor: "not-allowed" }}>
+            {chip}
+          </span>
+        </Tooltip>
+      );
+    }
+
+    return chip;
   };
 
   const activeFiltersCount = useMemo(() => {
