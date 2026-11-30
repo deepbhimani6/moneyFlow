@@ -85,11 +85,10 @@ const MemberDetailPage = () => {
   };
 
   const handleToggleStatus = async (entry) => {
-    const isSettled = entry.paymentStatus === "Received" || entry.paymentStatus === "Paid" || Boolean(entry.isAutoSettled);
-    if (isSettled) {
+    if (entry.isAutoSettled) {
       setSnackbar({
         open: true,
-        message: "Settled entries cannot change status.",
+        message: "Status cannot be changed for auto-settled entries.",
         severity: "warning",
       });
       return;
@@ -106,7 +105,12 @@ const MemberDetailPage = () => {
 
     const isReceive = entry.directionType === "receive";
     const current = entry.paymentStatus;
-    const nextStatus = isReceive ? "Received" : "Paid";
+    let nextStatus;
+    if (isReceive) {
+      nextStatus = current === "Received" ? "Pending" : "Received";
+    } else {
+      nextStatus = current === "Paid" ? "Pending" : "Paid";
+    }
 
     // Optimistically update status locally immediately for instant feedback
     setData((prev) => {
@@ -155,16 +159,16 @@ const MemberDetailPage = () => {
     setBulkAnchorEl(null);
 
     const selectedEntries = entries.filter((e) => selectedIds.includes(e._id));
-    const pendingEntries = selectedEntries.filter((e) => e.paymentStatus === "Pending" && !e.isAutoSettled);
-    if (pendingEntries.length === 0 && selectedEntries.length > 0) {
+    const nonAutoSettled = selectedEntries.filter((e) => !e.isAutoSettled);
+    if (nonAutoSettled.length === 0 && selectedEntries.length > 0) {
       setSnackbar({
         open: true,
-        message: "Settled entries cannot change status.",
+        message: "Status cannot be changed for auto-settled entries.",
         severity: "warning",
       });
       return;
     }
-    const editableEntries = pendingEntries.filter((e) => e.canEdit !== false);
+    const editableEntries = nonAutoSettled.filter((e) => e.canEdit !== false);
 
     if (editableEntries.length === 0) {
       setSnackbar({
@@ -330,9 +334,9 @@ const MemberDetailPage = () => {
 
   const renderStatusChip = (entry) => {
     const isPending = entry.paymentStatus === "Pending";
-    const isSettled = !isPending || Boolean(entry.isAutoSettled);
+    const isAutoSettled = Boolean(entry.isAutoSettled);
     const isOtherCreator = entry.canEdit === false;
-    const canChangeStatus = !isOtherCreator && !isSettled;
+    const canChangeStatus = !isOtherCreator && !isAutoSettled;
 
     const chip = (
       <Chip
@@ -343,11 +347,9 @@ const MemberDetailPage = () => {
         clickable={canChangeStatus}
         onClick={canChangeStatus ? (e) => { e.stopPropagation(); handleToggleStatus(entry); } : undefined}
         sx={{
-          height: 24,
-          fontSize: "0.74rem",
           fontWeight: 600,
-          cursor: canChangeStatus ? "pointer" : isOtherCreator ? "not-allowed" : "default",
-          opacity: canChangeStatus ? 1 : 0.85,
+          cursor: canChangeStatus ? "pointer" : "not-allowed",
+          opacity: canChangeStatus ? 1 : 0.8,
         }}
       />
     );
@@ -355,6 +357,16 @@ const MemberDetailPage = () => {
     if (isOtherCreator) {
       return (
         <Tooltip title="Only the creator of this entry can change the status">
+          <span style={{ display: "inline-block", cursor: "not-allowed" }}>
+            {chip}
+          </span>
+        </Tooltip>
+      );
+    }
+
+    if (isAutoSettled) {
+      return (
+        <Tooltip title="Status cannot be changed for auto-settled entries">
           <span style={{ display: "inline-block", cursor: "not-allowed" }}>
             {chip}
           </span>

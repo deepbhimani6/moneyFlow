@@ -61,9 +61,9 @@ const getStatusChip = (status, onToggle, disabled = false) => {
       clickable={!disabled}
       onClick={disabled ? undefined : onToggle}
       sx={{
-        cursor: disabled ? "default" : "pointer",
+        cursor: disabled ? "not-allowed" : "pointer",
         fontWeight: 600,
-        opacity: disabled ? 0.85 : 1,
+        opacity: disabled ? 0.8 : 1,
       }}
     />
   );
@@ -179,15 +179,24 @@ const ToPayPage = () => {
     fetchEntries();
   }, [filters]);
 
+  const selectableEntries = useMemo(
+    () => entries.filter((item) => item.canEdit !== false),
+    [entries]
+  );
+
   const handleSelectAll = (e) => {
     if (e.target.checked) {
-      setSelectedIds(entries.map((item) => item._id));
+      setSelectedIds(selectableEntries.map((item) => item._id));
     } else {
       setSelectedIds([]);
     }
   };
 
   const handleSelectOne = (id) => {
+    const target = entries.find((item) => item._id === id);
+    if (target && target.canEdit === false) {
+      return;
+    }
     setSelectedIds((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
   };
 
@@ -229,7 +238,7 @@ const ToPayPage = () => {
     [selectedEntries]
   );
   const validStatusChangeEntries = useMemo(
-    () => selectedEntries.filter((e) => e.canEdit !== false && e.paymentStatus === "Pending" && !e.isAutoSettled),
+    () => selectedEntries.filter((e) => e.canEdit !== false && !e.isAutoSettled),
     [selectedEntries]
   );
 
@@ -271,10 +280,10 @@ const ToPayPage = () => {
   const handleConfirmBulkStatusChange = async () => {
     const newStatus = confirmBulkStatus.newStatus;
     if (validStatusChangeEntries.length === 0 || !newStatus) {
-      if (selectedEntries.some((e) => e.paymentStatus === "Paid" || e.isAutoSettled)) {
+      if (selectedEntries.some((e) => e.isAutoSettled)) {
         setSnackbar({
           open: true,
-          message: "Settled entries cannot change status.",
+          message: "Status cannot be changed for auto-settled entries.",
           severity: "warning",
         });
       }
@@ -317,10 +326,10 @@ const ToPayPage = () => {
   };
 
   const handleToggleStatus = async (row) => {
-    if (row.paymentStatus === "Paid" || row.isAutoSettled) {
+    if (row.isAutoSettled) {
       setSnackbar({
         open: true,
-        message: "Settled entries cannot change status.",
+        message: "Status cannot be changed for auto-settled entries.",
         severity: "warning",
       });
       return;
@@ -333,7 +342,8 @@ const ToPayPage = () => {
       });
       return;
     }
-    const nextStatus = "Paid";
+    const current = row.paymentStatus === "Paid" ? "Paid" : "Pending";
+    const nextStatus = current === "Paid" ? "Pending" : "Paid";
     try {
       await toPayService.updateToPayEntry(row._id, { paymentStatus: nextStatus });
       setEntries((prev) =>
@@ -346,8 +356,49 @@ const ToPayPage = () => {
     }
   };
 
-  const isAllSelected = entries.length > 0 && selectedIds.length === entries.length;
-  const isIndeterminate = selectedIds.length > 0 && selectedIds.length < entries.length;
+  const isAllSelected = selectableEntries.length > 0 && selectedIds.length === selectableEntries.length;
+  const isIndeterminate = selectedIds.length > 0 && selectedIds.length < selectableEntries.length;
+
+  const disabledCheckboxIcon = (
+    <Box
+      component="span"
+      sx={{
+        width: 20,
+        height: 20,
+        display: "inline-flex",
+        alignItems: "center",
+        justifyContent: "center",
+      }}
+    >
+      <Box
+        component="span"
+        sx={{
+          width: 15,
+          height: 15,
+          borderRadius: "2px",
+          bgcolor: "rgba(0, 0, 0, 0.26)",
+        }}
+      />
+    </Box>
+  );
+
+  const renderRowCheckbox = (row, isSelected, checkboxSx) => {
+    const isOtherCreator = row.canEdit === false;
+    return (
+      <Tooltip title={isOtherCreator ? "Cannot select entries created by another member" : ""}>
+        <span style={{ display: "inline-flex", cursor: isOtherCreator ? "not-allowed" : "default" }}>
+          <Checkbox
+            size="small"
+            disabled={isOtherCreator}
+            checked={isSelected}
+            onChange={() => handleSelectOne(row._id)}
+            {...(isOtherCreator ? { icon: disabledCheckboxIcon } : {})}
+            sx={checkboxSx}
+          />
+        </span>
+      </Tooltip>
+    );
+  };
 
   return (
     <Box sx={{ p: { xs: 1.5, sm: 2.5, md: 3 }, maxWidth: 1200, mx: 'auto', width: '100%', boxSizing: 'border-box' }}>
@@ -466,12 +517,13 @@ const ToPayPage = () => {
               <Checkbox
                 indeterminate={isIndeterminate}
                 checked={isAllSelected}
+                disabled={selectableEntries.length === 0}
                 onChange={handleSelectAll}
                 size="small"
                 sx={{ p: 0.25 }}
               />
               <Typography variant="body2" sx={{ fontWeight: 600, color: "#475467" }}>
-                Select All ({selectedIds.length > 0 ? selectedIds.length : entries.length})
+                Select All ({selectedIds.length > 0 ? selectedIds.length : selectableEntries.length})
               </Typography>
             </Box>
             <Button
@@ -530,19 +582,11 @@ const ToPayPage = () => {
                     {/* Top row: Checkbox, Name, Split tag, Amount */}
                     <Box sx={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 1, mb: 1 }}>
                       <Box sx={{ display: "flex", alignItems: "center", gap: 1, minWidth: 0 }}>
-                        <Checkbox
-                          checked={isSelected}
-                          onChange={() => handleSelectOne(row._id)}
-                          size="small"
-                          sx={{ p: 0.25 }}
-                        />
+                        {renderRowCheckbox(row, isSelected, { p: 0.25 })}
                         <Box sx={{ minWidth: 0 }}>
                           <Typography variant="subtitle1" sx={{ fontWeight: 700, fontSize: "0.95rem", lineHeight: 1.3, color: "#1e293b" }} noWrap>
                             {capitalizeName(row.forFromName)}
                           </Typography>
-                          {row.isSplit && (
-                            <Chip label="Split group" size="small" variant="outlined" sx={{ fontSize: "0.62rem", height: 16, textTransform: "none", mt: 0.25 }} />
-                          )}
                         </Box>
                       </Box>
 
@@ -561,8 +605,12 @@ const ToPayPage = () => {
                               {getStatusChip(row.paymentStatus, undefined, true)}
                             </span>
                           </Tooltip>
-                        ) : (row.paymentStatus === "Paid" || row.isAutoSettled) ? (
-                          getStatusChip(row.paymentStatus, undefined, true)
+                        ) : row.isAutoSettled ? (
+                          <Tooltip title="Status cannot be changed for auto-settled entries">
+                            <span style={{ display: "inline-block", cursor: "not-allowed" }}>
+                              {getStatusChip(row.paymentStatus, undefined, true)}
+                            </span>
+                          </Tooltip>
                         ) : (
                           getStatusChip(row.paymentStatus, () => handleToggleStatus(row), false)
                         )}
@@ -691,7 +739,13 @@ const ToPayPage = () => {
             >
               <TableRow>
                 <TableCell padding="checkbox">
-                  <Checkbox indeterminate={isIndeterminate} checked={isAllSelected} onChange={handleSelectAll} size="small" />
+                  <Checkbox
+                    indeterminate={isIndeterminate}
+                    checked={isAllSelected}
+                    disabled={selectableEntries.length === 0}
+                    onChange={handleSelectAll}
+                    size="small"
+                  />
                 </TableCell>
 
                 <TableCell sx={{ fontWeight: 600 }} sortDirection={orderBy === "forFromName" ? order : false}>
@@ -791,12 +845,11 @@ const ToPayPage = () => {
                   return (
                     <TableRow key={row._id} hover selected={isSelected} sx={{ "&:last-child td, &:last-child th": { border: 0 } }}>
                       <TableCell padding="checkbox">
-                        <Checkbox checked={isSelected} onChange={() => handleSelectOne(row._id)} size="small" />
+                        {renderRowCheckbox(row, isSelected)}
                       </TableCell>
                       <TableCell sx={{ fontWeight: 500, textTransform: "capitalize" }}>
                         <Box sx={{ display: "flex", alignItems: "center" }}>
                           {capitalizeName(row.forFromName)}
-                          {row.isSplit && <Chip label="Split group" size="small" variant="outlined" sx={{ ml: 1, fontSize: "0.65rem", height: 18, textTransform: "none" }} />}
                         </Box>
                         {row.description && (
                           <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.25, fontStyle: "italic" }}>
@@ -814,8 +867,12 @@ const ToPayPage = () => {
                               {getStatusChip(row.paymentStatus, undefined, true)}
                             </span>
                           </Tooltip>
-                        ) : (row.paymentStatus === "Paid" || row.isAutoSettled) ? (
-                          getStatusChip(row.paymentStatus, undefined, true)
+                        ) : row.isAutoSettled ? (
+                          <Tooltip title="Status cannot be changed for auto-settled entries">
+                            <span style={{ display: "inline-block", cursor: "not-allowed" }}>
+                              {getStatusChip(row.paymentStatus, undefined, true)}
+                            </span>
+                          </Tooltip>
                         ) : (
                           getStatusChip(row.paymentStatus, () => handleToggleStatus(row), false)
                         )}

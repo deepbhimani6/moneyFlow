@@ -529,12 +529,11 @@ const updateToPayEntry = async (req, res) => {
       });
     }
 
-    // Settled entries cannot have their paymentStatus updated
-    const isSettled = entry.paymentStatus === "Paid" || entry.isAutoSettled;
-    if (isSettled && nextPaymentStatus && nextPaymentStatus !== entry.paymentStatus) {
+    // Auto-settled entries cannot have their paymentStatus updated
+    if (entry.isAutoSettled && nextPaymentStatus && nextPaymentStatus !== entry.paymentStatus) {
       return res.status(400).json({
         success: false,
-        message: "Settled entries cannot change status.",
+        message: "Status cannot be changed for auto-settled entries.",
       });
     }
 
@@ -862,15 +861,15 @@ const bulkUpdateStatus = async (req, res) => {
 
     let finalValidEntries = validEntries;
     if (status) {
-      const settledEntries = validEntries.filter((e) => e.paymentStatus === "Paid" || e.isAutoSettled);
-      if (settledEntries.length > 0) {
-        skippedCount += settledEntries.length;
-        finalValidEntries = validEntries.filter((e) => e.paymentStatus !== "Paid" && !e.isAutoSettled);
+      const autoSettled = validEntries.filter((e) => e.isAutoSettled);
+      if (autoSettled.length > 0) {
+        skippedCount += autoSettled.length;
+        finalValidEntries = validEntries.filter((e) => !e.isAutoSettled);
       }
       if (finalValidEntries.length === 0) {
         return res.status(400).json({
           success: false,
-          message: "Settled entries cannot change status.",
+          message: "Status cannot be changed for auto-settled entries.",
           updatedCount: 0,
           skippedCount,
         });

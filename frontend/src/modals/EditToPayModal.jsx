@@ -357,21 +357,21 @@ const EditToPayModal = ({ open, onClose, entry, onEntryUpdated }) => {
           </FormControl>
 
           {/* Status (Pending / Paid) */}
-          <FormControl fullWidth required disabled={Boolean(entry?.paymentStatus === 'Paid' || entry?.isAutoSettled)}>
+          <FormControl fullWidth required disabled={Boolean(entry?.isAutoSettled)}>
             <InputLabel id="edit-payment-status-label" required>Status</InputLabel>
             <Select
               labelId="edit-payment-status-label"
               value={paymentStatus}
               label="Status"
               onChange={(e) => setPaymentStatus(e.target.value)}
-              disabled={Boolean(entry?.paymentStatus === 'Paid' || entry?.isAutoSettled)}
+              disabled={Boolean(entry?.isAutoSettled)}
             >
               <MenuItem value="Pending">Pending</MenuItem>
               <MenuItem value="Paid">Paid</MenuItem>
             </Select>
-            {(entry?.paymentStatus === 'Paid' || entry?.isAutoSettled) && (
+            {entry?.isAutoSettled && (
               <FormHelperText sx={{ color: "text.secondary" }}>
-                Settled entries cannot change status.
+                Status cannot be changed for auto-settled entries.
               </FormHelperText>
             )}
           </FormControl>
