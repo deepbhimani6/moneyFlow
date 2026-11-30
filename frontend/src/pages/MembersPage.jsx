@@ -10,6 +10,8 @@ import CheckCircleOutlineIcon from "@mui/icons-material/CheckCircleOutline";
 import ErrorOutlineIcon from "@mui/icons-material/ErrorOutline";
 import WarningAmberIcon from "@mui/icons-material/WarningAmber";
 import CloseIcon from "@mui/icons-material/Close";
+import EmailOutlinedIcon from "@mui/icons-material/EmailOutlined";
+import PhoneOutlinedIcon from "@mui/icons-material/PhoneOutlined";
 import { memberService } from "../services/api";
 import AppToast from "../components/AppToast";
 import { useProfile } from "../context/ProfileContext";
@@ -805,20 +807,56 @@ const MembersPage = () => {
                                 <Chip label="Pending" size="small" variant="outlined" sx={{ height: 20, fontSize: "0.68rem" }} />
                               )}
                             </Box>
-                            <Typography
-                              variant="caption"
+                            <Box
                               sx={{
-                                color: "#64748b",
-                                fontSize: "0.74rem",
-                                overflow: "hidden",
-                                textOverflow: "ellipsis",
-                                whiteSpace: "nowrap",
-                                display: "block",
-                                mt: 0.25,
+                                display: "flex",
+                                alignItems: "center",
+                                columnGap: 1.5,
+                                rowGap: 0.25,
+                                flexWrap: "wrap",
+                                minWidth: 0,
+                                mt: 0.35,
                               }}
                             >
-                              {row.email || row.phoneNumber || "No contact info"}
-                            </Typography>
+                              {row.email || row.phoneNumber ? (
+                                [
+                                  row.email && { key: "email", value: row.email, Icon: EmailOutlinedIcon },
+                                  row.phoneNumber && { key: "phone", value: row.phoneNumber, Icon: PhoneOutlinedIcon },
+                                ]
+                                  .filter(Boolean)
+                                  .map(({ key, value, Icon }) => (
+                                    <Box
+                                      key={key}
+                                      sx={{
+                                        display: "flex",
+                                        alignItems: "center",
+                                        gap: 0.45,
+                                        color: "#64748b",
+                                        minWidth: 0,
+                                        maxWidth: "100%",
+                                      }}
+                                    >
+                                      <Icon sx={{ fontSize: 13.5, flexShrink: 0 }} />
+                                      <Typography
+                                        variant="caption"
+                                        sx={{
+                                          color: "#64748b",
+                                          fontSize: "0.74rem",
+                                          overflow: "hidden",
+                                          textOverflow: "ellipsis",
+                                          whiteSpace: "nowrap",
+                                        }}
+                                      >
+                                        {value}
+                                      </Typography>
+                                    </Box>
+                                  ))
+                              ) : (
+                                <Typography variant="caption" sx={{ color: "#64748b", fontSize: "0.74rem" }}>
+                                  No contact info
+                                </Typography>
+                              )}
+                            </Box>
                           </Box>
                         </Box>
                       </Box>
@@ -933,7 +971,7 @@ const MembersPage = () => {
                       </Box>
                     </Box>
 
-                    {/* Contact & Date info */}
+                    {/* Date info */}
                     <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 1, my: 1, bgcolor: "#f8fafc", p: 1, borderRadius: 2 }}>
                       <Typography variant="caption" sx={{ color: "#64748b" }}>
                         <strong>Invite:</strong> {formattedInviteDate}
@@ -941,11 +979,6 @@ const MembersPage = () => {
                       <Typography variant="caption" sx={{ color: hasJoined ? "#16a34a" : "#64748b", fontWeight: hasJoined ? 600 : 400 }}>
                         <strong>Joined:</strong> {formattedJoinDate}
                       </Typography>
-                      {row.phoneNumber && (
-                        <Typography variant="caption" sx={{ color: "#64748b" }}>
-                          <strong>Phone:</strong> {row.phoneNumber}
-                        </Typography>
-                      )}
                     </Box>
 
                     {/* Actions */}
