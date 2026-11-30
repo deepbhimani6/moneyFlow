@@ -254,7 +254,7 @@ const getMembers = async (req, res) => {
 
         const isMatch = (e) => {
           if (e.memberId && String(e.memberId) === mIdStr) return true;
-          const fn = (e.fromReceive || e.toPay || e.entryCreator || e.fromName || e.forFromName || "").toLowerCase().trim();
+          const fn = (e.fromReceive || e.toPay || e.payer || e.receiver || e.entryCreator || e.fromName || e.forFromName || "").toLowerCase().trim();
           return (mOrigName && fn === mOrigName) || (mCustName && fn === mCustName);
         };
 
@@ -598,7 +598,9 @@ const buildMemberEntryNameConditions = (member, customName) => {
   const conditions = [{ memberId: member._id }, { memberId: member._id.toString() }];
   if (escapedName) {
     conditions.push({ entryCreator: { $regex: new RegExp(`^\\s*${escapedName}\\s*$`, "i") } });
+    conditions.push({ payer: { $regex: new RegExp(`^\\s*${escapedName}\\s*$`, "i") } });
     conditions.push({ toPay: { $regex: new RegExp(`^\\s*${escapedName}\\s*$`, "i") } });
+    conditions.push({ receiver: { $regex: new RegExp(`^\\s*${escapedName}\\s*$`, "i") } });
     conditions.push({ fromReceive: { $regex: new RegExp(`^\\s*${escapedName}\\s*$`, "i") } });
     conditions.push({ fromName: { $regex: new RegExp(`^\\s*${escapedName}\\s*$`, "i") } });
     conditions.push({ forFromName: { $regex: new RegExp(`^\\s*${escapedName}\\s*$`, "i") } });
@@ -606,7 +608,9 @@ const buildMemberEntryNameConditions = (member, customName) => {
   if (customName) {
     const escapedCustom = customName.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, "\\$&");
     conditions.push({ entryCreator: { $regex: new RegExp(`^\\s*${escapedCustom}\\s*$`, "i") } });
+    conditions.push({ payer: { $regex: new RegExp(`^\\s*${escapedCustom}\\s*$`, "i") } });
     conditions.push({ toPay: { $regex: new RegExp(`^\\s*${escapedCustom}\\s*$`, "i") } });
+    conditions.push({ receiver: { $regex: new RegExp(`^\\s*${escapedCustom}\\s*$`, "i") } });
     conditions.push({ fromReceive: { $regex: new RegExp(`^\\s*${escapedCustom}\\s*$`, "i") } });
     conditions.push({ fromName: { $regex: new RegExp(`^\\s*${escapedCustom}\\s*$`, "i") } });
     conditions.push({ forFromName: { $regex: new RegExp(`^\\s*${escapedCustom}\\s*$`, "i") } });
@@ -614,7 +618,9 @@ const buildMemberEntryNameConditions = (member, customName) => {
   if (member.username) {
     const escapedUsername = member.username.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, "\\$&");
     conditions.push({ entryCreator: { $regex: new RegExp(`^\\s*${escapedUsername}\\s*$`, "i") } });
+    conditions.push({ payer: { $regex: new RegExp(`^\\s*${escapedUsername}\\s*$`, "i") } });
     conditions.push({ toPay: { $regex: new RegExp(`^\\s*${escapedUsername}\\s*$`, "i") } });
+    conditions.push({ receiver: { $regex: new RegExp(`^\\s*${escapedUsername}\\s*$`, "i") } });
     conditions.push({ fromReceive: { $regex: new RegExp(`^\\s*${escapedUsername}\\s*$`, "i") } });
     conditions.push({ fromName: { $regex: new RegExp(`^\\s*${escapedUsername}\\s*$`, "i") } });
     conditions.push({ forFromName: { $regex: new RegExp(`^\\s*${escapedUsername}\\s*$`, "i") } });
@@ -846,7 +852,7 @@ const getBulkMembersEntriesSummary = async (req, res) => {
 
       const isMatch = (e) => {
         if (e.memberId && String(e.memberId) === mIdStr) return true;
-        const fn = (e.fromReceive || e.toPay || e.entryCreator || e.fromName || e.forFromName || "").toLowerCase().trim();
+        const fn = (e.fromReceive || e.toPay || e.payer || e.receiver || e.entryCreator || e.fromName || e.forFromName || "").toLowerCase().trim();
         return (mOrigName && fn === mOrigName) || (mCustName && fn === mCustName) || (mUser && fn === mUser);
       };
 
@@ -1277,7 +1283,7 @@ const getMemberEntriesDetail = async (req, res) => {
 
     const isMatch = (e) => {
       if (e.memberId && String(e.memberId) === mIdStr) return true;
-      const fn = (e.fromReceive || e.toPay || e.entryCreator || e.fromName || e.forFromName || "").toLowerCase().trim();
+      const fn = (e.fromReceive || e.toPay || e.payer || e.receiver || e.entryCreator || e.fromName || e.forFromName || "").toLowerCase().trim();
       return (mOrigName && fn === mOrigName) || (mCustName && fn === mCustName);
     };
 
@@ -1346,6 +1352,7 @@ const getMemberEntriesDetail = async (req, res) => {
         canEdit: isMine,
         isAutoSettled: Boolean(e.isAutoSettled),
         entryCreator: e.entryCreator || (isMine ? currentUser?.fullName || "You" : displayName),
+        receiver: e.receiver || (isMine ? currentUser?.fullName || "You" : displayName),
         fromReceive: e.fromReceive || e.fromName || e.forFromName,
         fromName: e.fromReceive || e.fromName || e.forFromName,
         forName: e.entryCreator || e.forName || (isMine ? currentUser?.fullName || "You" : displayName),
@@ -1376,6 +1383,7 @@ const getMemberEntriesDetail = async (req, res) => {
         canEdit: isMine,
         isAutoSettled: Boolean(p.isAutoSettled),
         entryCreator: p.entryCreator || (isMine ? currentUser?.fullName || "You" : displayName),
+        payer: p.payer || (isMine ? currentUser?.fullName || "You" : displayName),
         toPay: p.toPay || p.forName || p.fromName || p.forFromName,
         fromName: p.fromName || p.entryCreator || p.forFromName,
         forName: p.toPay || p.forName || (isMine ? currentUser?.fullName || "You" : displayName),

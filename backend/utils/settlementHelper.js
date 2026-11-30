@@ -29,6 +29,8 @@ const handleAutoSettledEntryDelete = async (entry) => {
     if (entry.fromReceive) memberConditions.push({ fromReceive: entry.fromReceive });
     if (entry.toPay) memberConditions.push({ toPay: entry.toPay });
     if (entry.entryCreator) memberConditions.push({ entryCreator: entry.entryCreator });
+    if (entry.payer) memberConditions.push({ payer: entry.payer });
+    if (entry.receiver) memberConditions.push({ receiver: entry.receiver });
     if (entry.fromName) memberConditions.push({ fromName: entry.fromName });
     if (entry.forFromName) memberConditions.push({ forFromName: entry.forFromName });
 
@@ -97,6 +99,8 @@ const handleAutoSettledEntryUpdate = async (oldEntry, newAmount, newMemberId = n
     if (oldEntry.fromReceive) memberConditions.push({ fromReceive: oldEntry.fromReceive });
     if (oldEntry.toPay) memberConditions.push({ toPay: oldEntry.toPay });
     if (oldEntry.entryCreator) memberConditions.push({ entryCreator: oldEntry.entryCreator });
+    if (oldEntry.payer) memberConditions.push({ payer: oldEntry.payer });
+    if (oldEntry.receiver) memberConditions.push({ receiver: oldEntry.receiver });
     if (oldEntry.fromName) memberConditions.push({ fromName: oldEntry.fromName });
     if (oldEntry.forFromName) memberConditions.push({ forFromName: oldEntry.forFromName });
 

@@ -105,7 +105,15 @@ const getEntries = async (req, res) => {
           };
         }
         return {
-          $or: [{ fromReceive: { $regex: name, $options: "i" } }, { entryCreator: { $regex: name, $options: "i" } }, { fromName: { $regex: name, $options: "i" } }, { forFromName: { $regex: name, $options: "i" } }, { forName: { $regex: name, $options: "i" } }, { description: { $regex: name, $options: "i" } }],
+          $or: [
+            { fromReceive: { $regex: name, $options: "i" } },
+            { entryCreator: { $regex: name, $options: "i" } },
+            { receiver: { $regex: name, $options: "i" } },
+            { fromName: { $regex: name, $options: "i" } },
+            { forFromName: { $regex: name, $options: "i" } },
+            { forName: { $regex: name, $options: "i" } },
+            { description: { $regex: name, $options: "i" } },
+          ],
         };
       });
       andConditions.push({ $or: nameOrConditions });
@@ -120,7 +128,15 @@ const getEntries = async (req, res) => {
 
     if (search && search.trim()) {
       andConditions.push({
-        $or: [{ fromReceive: { $regex: search.trim(), $options: "i" } }, { entryCreator: { $regex: search.trim(), $options: "i" } }, { fromName: { $regex: search.trim(), $options: "i" } }, { forFromName: { $regex: search.trim(), $options: "i" } }, { forName: { $regex: search.trim(), $options: "i" } }, { description: { $regex: search.trim(), $options: "i" } }],
+        $or: [
+          { fromReceive: { $regex: search.trim(), $options: "i" } },
+          { entryCreator: { $regex: search.trim(), $options: "i" } },
+          { receiver: { $regex: search.trim(), $options: "i" } },
+          { fromName: { $regex: search.trim(), $options: "i" } },
+          { forFromName: { $regex: search.trim(), $options: "i" } },
+          { forName: { $regex: search.trim(), $options: "i" } },
+          { description: { $regex: search.trim(), $options: "i" } },
+        ],
       });
     }
 
@@ -146,13 +162,15 @@ const getEntries = async (req, res) => {
         const obj = e.toObject ? e.toObject({ virtuals: true }) : { ...e };
         const isCreator = !obj.creatorUserId || String(obj.creatorUserId) === String(req.user._id);
         const entryCreatorName = obj.entryCreator || (isCreator ? req.user.fullName || "You" : "Participant");
+        const receiverName = obj.receiver || (isCreator ? req.user.fullName || "You" : "Participant");
         const receiveFromName = obj.fromReceive || obj.fromName || obj.forFromName || "";
         return {
           ...obj,
           entryCreator: entryCreatorName,
+          receiver: receiverName,
           fromReceive: receiveFromName,
           fromName: receiveFromName,
-          forName: entryCreatorName,
+          forName: receiverName,
           forFromName: receiveFromName,
           canEdit: isCreator,
           canDelete: isCreator,
@@ -199,6 +217,7 @@ const createEntry = async (req, res) => {
       const singleEntry = new Entry({
         userId: req.user._id,
         entryCreator: req.user.fullName || "You",
+        receiver: req.user.fullName || "You",
         fromReceive: singleName,
         fromName: singleName,
         forName: req.user.fullName || "You",
@@ -254,7 +273,8 @@ const createEntry = async (req, res) => {
         const recipientToPay = new ToPay({
           userId: resolvedMemberId,
           entryCreator: creatorDisplayName,
-          toPay: singleName,
+          payer: singleName,
+          toPay: creatorDisplayName,
           fromName: creatorDisplayName,
           forName: singleName,
           forFromName: creatorDisplayName,
@@ -349,6 +369,7 @@ const createEntry = async (req, res) => {
       const memberEntry = new Entry({
         userId: req.user._id,
         entryCreator: req.user.fullName || "You",
+        receiver: req.user.fullName || "You",
         fromReceive: memberName,
         fromName: memberName,
         forName: req.user.fullName || "You",
@@ -387,7 +408,8 @@ const createEntry = async (req, res) => {
         const recipientToPay = new ToPay({
           userId: resolvedMemberId,
           entryCreator: creatorDisplayName,
-          toPay: memberName,
+          payer: memberName,
+          toPay: creatorDisplayName,
           fromName: creatorDisplayName,
           forName: memberName,
           forFromName: creatorDisplayName,
@@ -466,6 +488,7 @@ const createEntry = async (req, res) => {
 
       await ForSelf.create({
         userId: req.user._id,
+        entryCreator: req.user.fullName || "Deep Bhimani",
         creatorName: req.user.fullName || "Deep Bhimani",
         fromName: req.user.fullName || "Deep Bhimani",
         type: "Expense",

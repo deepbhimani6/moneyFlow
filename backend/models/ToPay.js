@@ -14,6 +14,11 @@ const toPaySchema = new mongoose.Schema(
       trim: true,
       default: "",
     },
+    payer: {
+      type: String,
+      trim: true,
+      default: "",
+    },
     toPay: {
       type: String,
       trim: true,
@@ -128,20 +133,26 @@ toPaySchema.pre("validate", function () {
   if (!this.entryCreator && this.fromName) {
     this.entryCreator = this.fromName;
   }
-  if (!this.toPay && this.forName) {
-    this.toPay = this.forName;
+  if (!this.toPay && this.fromName) {
+    this.toPay = this.fromName;
   }
-  if (!this.fromName && this.entryCreator) {
-    this.fromName = this.entryCreator;
+  if (!this.payer && this.forName) {
+    this.payer = this.forName;
   }
-  if (!this.forName && this.toPay) {
-    this.forName = this.toPay;
+  if (!this.fromName && this.toPay) {
+    this.fromName = this.toPay;
+  }
+  if (!this.forName && this.payer) {
+    this.forName = this.payer;
   }
 });
 
 toPaySchema.pre("save", function () {
   if (this.isModified("entryCreator") && this.entryCreator) {
     this.entryCreator = capitalizeName(this.entryCreator);
+  }
+  if (this.isModified("payer") && this.payer) {
+    this.payer = capitalizeName(this.payer);
   }
   if (this.isModified("toPay") && this.toPay) {
     this.toPay = capitalizeName(this.toPay);

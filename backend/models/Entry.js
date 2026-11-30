@@ -14,6 +14,11 @@ const entrySchema = new mongoose.Schema(
       trim: true,
       default: "",
     },
+    receiver: {
+      type: String,
+      trim: true,
+      default: "",
+    },
     fromReceive: {
       type: String,
       trim: true,
@@ -131,17 +136,26 @@ entrySchema.pre("validate", function () {
   if (!this.entryCreator && this.forName) {
     this.entryCreator = this.forName;
   }
+  if (!this.receiver && this.forName) {
+    this.receiver = this.forName;
+  }
+  if (!this.receiver && this.entryCreator) {
+    this.receiver = this.entryCreator;
+  }
   if (!this.fromName && this.fromReceive) {
     this.fromName = this.fromReceive;
   }
-  if (!this.forName && this.entryCreator) {
-    this.forName = this.entryCreator;
+  if (!this.forName && this.receiver) {
+    this.forName = this.receiver;
   }
 });
 
 entrySchema.pre("save", function () {
   if (this.isModified("entryCreator") && this.entryCreator) {
     this.entryCreator = capitalizeName(this.entryCreator);
+  }
+  if (this.isModified("receiver") && this.receiver) {
+    this.receiver = capitalizeName(this.receiver);
   }
   if (this.isModified("fromReceive") && this.fromReceive) {
     this.fromReceive = capitalizeName(this.fromReceive);
