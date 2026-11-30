@@ -221,9 +221,6 @@ const createToPayEntry = async (req, res) => {
         entryCreator: req.user.fullName || "You",
         payer: req.user.fullName || "You",
         toPay: singleName,
-        fromName: singleName,
-        forName: req.user.fullName || "You",
-        forFromName: singleName,
         memberId: resolvedMemberId,
         type: entryType,
         status: entryType,
@@ -277,9 +274,6 @@ const createToPayEntry = async (req, res) => {
           entryCreator: creatorDisplayName,
           receiver: singleName,
           fromReceive: creatorDisplayName,
-          fromName: creatorDisplayName,
-          forName: singleName,
-          forFromName: creatorDisplayName,
           memberId: req.user._id,
           type: entryType,
           status: entryType,
@@ -378,9 +372,6 @@ const createToPayEntry = async (req, res) => {
         entryCreator: req.user.fullName || "You",
         payer: req.user.fullName || "You",
         toPay: memberName,
-        fromName: memberName,
-        forName: req.user.fullName || "You",
-        forFromName: memberName,
         memberId: resolvedMemberId,
         type: isThisMine ? "Expense" : "Split",
         status: isThisMine ? "Expense" : "Split",
@@ -417,9 +408,6 @@ const createToPayEntry = async (req, res) => {
           entryCreator: creatorDisplayName,
           receiver: memberName,
           fromReceive: creatorDisplayName,
-          fromName: creatorDisplayName,
-          forName: memberName,
-          forFromName: creatorDisplayName,
           memberId: req.user._id,
           type: "Split",
           status: "Split",
@@ -741,14 +729,9 @@ const updateToPayEntry = async (req, res) => {
     // Standard single entry update
     if (targetFromName !== undefined) {
       entry.toPay = targetFromName;
-      entry.fromName = targetFromName;
-      entry.forFromName = targetFromName;
       const isMine = /myself/i.test(targetFromName) || /you\s*\(myself\)/i.test(targetFromName);
       entry.isMine = isMine;
       entry.memberId = isMine ? null : targetMemberId || (await resolveOrCreateMember(targetFromName, req.user));
-    }
-    if (forName) {
-      entry.forName = forName;
     }
 
     if (nextType) {

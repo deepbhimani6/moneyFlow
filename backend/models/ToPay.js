@@ -24,16 +24,6 @@ const toPaySchema = new mongoose.Schema(
       trim: true,
       default: "",
     },
-    fromName: {
-      type: String,
-      trim: true,
-      default: "",
-    },
-    forName: {
-      type: String,
-      trim: true,
-      default: "",
-    },
     memberId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Member",
@@ -120,30 +110,39 @@ toPaySchema
   });
 
 toPaySchema
-  .virtual("forFromName")
+  .virtual("fromName")
   .get(function () {
-    return this.fromName || this.entryCreator || this.toPay;
+    return this.toPay || this.entryCreator;
   })
   .set(function (v) {
-    if (!this.fromName) this.fromName = v;
+    if (!this.toPay) this.toPay = v;
+  });
+
+toPaySchema
+  .virtual("forName")
+  .get(function () {
+    return this.payer;
+  })
+  .set(function (v) {
+    if (!this.payer) this.payer = v;
+  });
+
+toPaySchema
+  .virtual("forFromName")
+  .get(function () {
+    return this.toPay || this.entryCreator;
+  })
+  .set(function (v) {
+    if (!this.toPay) this.toPay = v;
     if (!this.entryCreator) this.entryCreator = v;
   });
 
 toPaySchema.pre("validate", function () {
-  if (!this.entryCreator && this.fromName) {
-    this.entryCreator = this.fromName;
+  if (!this.payer && this.entryCreator) {
+    this.payer = this.entryCreator;
   }
-  if (!this.toPay && this.fromName) {
-    this.toPay = this.fromName;
-  }
-  if (!this.payer && this.forName) {
-    this.payer = this.forName;
-  }
-  if (!this.fromName && this.toPay) {
-    this.fromName = this.toPay;
-  }
-  if (!this.forName && this.payer) {
-    this.forName = this.payer;
+  if (!this.entryCreator && this.payer) {
+    this.entryCreator = this.payer;
   }
 });
 
@@ -156,12 +155,6 @@ toPaySchema.pre("save", function () {
   }
   if (this.isModified("toPay") && this.toPay) {
     this.toPay = capitalizeName(this.toPay);
-  }
-  if (this.isModified("fromName") && this.fromName) {
-    this.fromName = capitalizeName(this.fromName);
-  }
-  if (this.isModified("forName") && this.forName) {
-    this.forName = capitalizeName(this.forName);
   }
 });
 

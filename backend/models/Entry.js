@@ -24,16 +24,6 @@ const entrySchema = new mongoose.Schema(
       trim: true,
       default: "",
     },
-    fromName: {
-      type: String,
-      trim: true,
-      default: "",
-    },
-    forName: {
-      type: String,
-      trim: true,
-      default: "",
-    },
     memberId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Member",
@@ -120,33 +110,38 @@ entrySchema
   });
 
 entrySchema
-  .virtual("forFromName")
+  .virtual("fromName")
   .get(function () {
-    return this.fromName || this.fromReceive || this.entryCreator;
+    return this.fromReceive;
   })
   .set(function (v) {
-    if (!this.fromName) this.fromName = v;
+    if (!this.fromReceive) this.fromReceive = v;
+  });
+
+entrySchema
+  .virtual("forName")
+  .get(function () {
+    return this.receiver || this.entryCreator;
+  })
+  .set(function (v) {
+    if (!this.receiver) this.receiver = v;
+  });
+
+entrySchema
+  .virtual("forFromName")
+  .get(function () {
+    return this.fromReceive || this.entryCreator;
+  })
+  .set(function (v) {
     if (!this.fromReceive) this.fromReceive = v;
   });
 
 entrySchema.pre("validate", function () {
-  if (!this.fromReceive && this.fromName) {
-    this.fromReceive = this.fromName;
-  }
-  if (!this.entryCreator && this.forName) {
-    this.entryCreator = this.forName;
-  }
-  if (!this.receiver && this.forName) {
-    this.receiver = this.forName;
-  }
   if (!this.receiver && this.entryCreator) {
     this.receiver = this.entryCreator;
   }
-  if (!this.fromName && this.fromReceive) {
-    this.fromName = this.fromReceive;
-  }
-  if (!this.forName && this.receiver) {
-    this.forName = this.receiver;
+  if (!this.entryCreator && this.receiver) {
+    this.entryCreator = this.receiver;
   }
 });
 
@@ -159,12 +154,6 @@ entrySchema.pre("save", function () {
   }
   if (this.isModified("fromReceive") && this.fromReceive) {
     this.fromReceive = capitalizeName(this.fromReceive);
-  }
-  if (this.isModified("fromName") && this.fromName) {
-    this.fromName = capitalizeName(this.fromName);
-  }
-  if (this.isModified("forName") && this.forName) {
-    this.forName = capitalizeName(this.forName);
   }
 });
 

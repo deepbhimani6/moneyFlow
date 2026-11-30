@@ -219,9 +219,6 @@ const createEntry = async (req, res) => {
         entryCreator: req.user.fullName || "You",
         receiver: req.user.fullName || "You",
         fromReceive: singleName,
-        fromName: singleName,
-        forName: req.user.fullName || "You",
-        forFromName: singleName,
         memberId: resolvedMemberId,
         type: entryType,
         status: entryType,
@@ -275,9 +272,6 @@ const createEntry = async (req, res) => {
           entryCreator: creatorDisplayName,
           payer: singleName,
           toPay: creatorDisplayName,
-          fromName: creatorDisplayName,
-          forName: singleName,
-          forFromName: creatorDisplayName,
           memberId: req.user._id,
           type: entryType,
           status: entryType,
@@ -371,9 +365,6 @@ const createEntry = async (req, res) => {
         entryCreator: req.user.fullName || "You",
         receiver: req.user.fullName || "You",
         fromReceive: memberName,
-        fromName: memberName,
-        forName: req.user.fullName || "You",
-        forFromName: memberName,
         memberId: resolvedMemberId,
         type: "Split",
         status: "Split",
@@ -410,9 +401,6 @@ const createEntry = async (req, res) => {
           entryCreator: creatorDisplayName,
           payer: memberName,
           toPay: creatorDisplayName,
-          fromName: creatorDisplayName,
-          forName: memberName,
-          forFromName: creatorDisplayName,
           memberId: req.user._id,
           type: "Split",
           status: "Split",
@@ -728,8 +716,6 @@ const updateEntry = async (req, res) => {
     // NON-SPLIT (SINGLE) ENTRY:
     if (targetFromName) {
       entry.fromReceive = targetFromName;
-      entry.fromName = targetFromName;
-      entry.forFromName = targetFromName;
       const isMine = /myself/i.test(targetFromName) || /you\s*\(myself\)/i.test(targetFromName);
       if (!isMine) {
         const resolvedId = targetMemberId || (await resolveOrCreateMember(targetFromName, req.user));
@@ -737,9 +723,6 @@ const updateEntry = async (req, res) => {
       } else {
         entry.memberId = null;
       }
-    }
-    if (forName) {
-      entry.forName = forName;
     }
     if (entryType) {
       entry.type = entryType;
