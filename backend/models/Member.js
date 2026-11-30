@@ -158,4 +158,12 @@ memberSchema.methods.comparePassword = async function (candidatePassword) {
   return this.password === candidatePassword;
 };
 
-module.exports = mongoose.model('Member', memberSchema, 'members');
+const Member = mongoose.model('Member', memberSchema, 'users');
+
+if (!mongoose.models.User) {
+  try {
+    mongoose.model('User', memberSchema, 'users');
+  } catch (e) {}
+}
+
+module.exports = Member;
