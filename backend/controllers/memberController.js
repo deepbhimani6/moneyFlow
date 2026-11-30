@@ -709,13 +709,13 @@ const autoSettleMemberEntriesIfBalanced = async (reqUserId, currentUser, member)
     if (receiveIds.length > 0) {
       await Entry.updateMany(
         { _id: { $in: receiveIds } },
-        { $set: { paymentStatus: 'Received' } }
+        { $set: { paymentStatus: 'Received', isAutoSettled: true } }
       );
     }
     if (payIds.length > 0) {
       await ToPay.updateMany(
         { _id: { $in: payIds } },
-        { $set: { paymentStatus: 'Paid' } }
+        { $set: { paymentStatus: 'Paid', isAutoSettled: true } }
       );
     }
 
@@ -724,7 +724,7 @@ const autoSettleMemberEntriesIfBalanced = async (reqUserId, currentUser, member)
     if (receiveSplitGroupIds.length > 0) {
       await ToPay.updateMany(
         { splitGroupId: { $in: receiveSplitGroupIds }, userId: { $ne: reqUserId } },
-        { $set: { paymentStatus: 'Paid', status: 'Paid' } }
+        { $set: { paymentStatus: 'Paid', status: 'Paid', isAutoSettled: true } }
       );
     }
 
@@ -732,7 +732,7 @@ const autoSettleMemberEntriesIfBalanced = async (reqUserId, currentUser, member)
     if (paySplitGroupIds.length > 0) {
       await Entry.updateMany(
         { splitGroupId: { $in: paySplitGroupIds }, userId: { $ne: reqUserId } },
-        { $set: { paymentStatus: 'Received', status: 'Received' } }
+        { $set: { paymentStatus: 'Received', status: 'Received', isAutoSettled: true } }
       );
     }
 
@@ -743,13 +743,13 @@ const autoSettleMemberEntriesIfBalanced = async (reqUserId, currentUser, member)
     for (const reg of receiveEntries.filter((e) => !e.splitGroupId && e.memberId)) {
       await ToPay.updateMany(
         { userId: reg.memberId, memberId: reqUserId, amount: reg.amount, date: reg.date },
-        { $set: { paymentStatus: 'Paid', status: 'Paid' } }
+        { $set: { paymentStatus: 'Paid', status: 'Paid', isAutoSettled: true } }
       );
     }
     // Direct pending ToPay in other member's account matching reqUserId
     await ToPay.updateMany(
       { userId: memberDoc._id, memberId: reqUserId, paymentStatus: 'Pending' },
-      { $set: { paymentStatus: 'Paid', status: 'Paid' } }
+      { $set: { paymentStatus: 'Paid', status: 'Paid', isAutoSettled: true } }
     );
     if (currentUserName) {
       const escapedName = currentUserName.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&');
@@ -759,7 +759,7 @@ const autoSettleMemberEntriesIfBalanced = async (reqUserId, currentUser, member)
           forFromName: { $regex: new RegExp(`^\\s*${escapedName}\\s*$`, 'i') },
           paymentStatus: 'Pending',
         },
-        { $set: { paymentStatus: 'Paid', status: 'Paid' } }
+        { $set: { paymentStatus: 'Paid', status: 'Paid', isAutoSettled: true } }
       );
     }
 
@@ -767,13 +767,13 @@ const autoSettleMemberEntriesIfBalanced = async (reqUserId, currentUser, member)
     for (const reg of payEntries.filter((p) => !p.splitGroupId && p.memberId)) {
       await Entry.updateMany(
         { userId: reg.memberId, memberId: reqUserId, amount: reg.amount, date: reg.date },
-        { $set: { paymentStatus: 'Received', status: 'Received' } }
+        { $set: { paymentStatus: 'Received', status: 'Received', isAutoSettled: true } }
       );
     }
     // Direct pending Entry in other member's account matching reqUserId
     await Entry.updateMany(
       { userId: memberDoc._id, memberId: reqUserId, paymentStatus: 'Pending' },
-      { $set: { paymentStatus: 'Received', status: 'Received' } }
+      { $set: { paymentStatus: 'Received', status: 'Received', isAutoSettled: true } }
     );
     if (currentUserName) {
       const escapedName = currentUserName.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&');
@@ -783,7 +783,7 @@ const autoSettleMemberEntriesIfBalanced = async (reqUserId, currentUser, member)
           forFromName: { $regex: new RegExp(`^\\s*${escapedName}\\s*$`, 'i') },
           paymentStatus: 'Pending',
         },
-        { $set: { paymentStatus: 'Received', status: 'Received' } }
+        { $set: { paymentStatus: 'Received', status: 'Received', isAutoSettled: true } }
       );
     }
 
@@ -1416,12 +1416,14 @@ const getMemberEntriesDetail = async (req, res) => {
         if ((e.paymentStatus || 'Pending') === 'Pending' && e.type !== 'Add Balance') {
           e.paymentStatus = 'Received';
           e.status = 'Received';
+          e.isAutoSettled = true;
         }
       });
       mPay.forEach((p) => {
         if ((p.paymentStatus || 'Pending') === 'Pending' && p.type !== 'Add Balance') {
           p.paymentStatus = 'Paid';
           p.status = 'Paid';
+          p.isAutoSettled = true;
         }
       });
     }
@@ -1445,6 +1447,7 @@ const getMemberEntriesDetail = async (req, res) => {
         creatorName: isMine ? 'You' : displayName,
         isMine,
         canEdit: isMine,
+        isAutoSettled: Boolean(e.isAutoSettled),
         forFromName: e.forFromName,
         description: e.description || '',
         createdAt: e.createdAt,
@@ -1470,6 +1473,7 @@ const getMemberEntriesDetail = async (req, res) => {
         creatorName: isMine ? 'You' : displayName,
         isMine,
         canEdit: isMine,
+        isAutoSettled: Boolean(p.isAutoSettled),
         forFromName: p.forFromName,
         description: p.description || '',
         createdAt: p.createdAt,

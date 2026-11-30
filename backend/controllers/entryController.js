@@ -515,6 +515,14 @@ const updateEntry = async (req, res) => {
       });
     }
 
+    // Auto-settled entries cannot have their paymentStatus updated
+    if (entry.isAutoSettled && entryPaymentStatus && entryPaymentStatus !== entry.paymentStatus) {
+      return res.status(400).json({
+        success: false,
+        message: "Status cannot be changed for auto-settled entries.",
+      });
+    }
+
     // IF THIS IS A SPLIT ENTRY:
     // Update all entries in this split group together across all members
     if (entry.isSplit && entry.splitGroupId) {
@@ -828,10 +836,27 @@ const bulkUpdateStatus = async (req, res) => {
       });
     }
 
-    const validIds = validEntries.map((e) => e._id);
-    let updateData = {};
     const targetPaymentStatus = paymentStatus || (["Received", "Pending"].includes(status) && !isTypeUpdate ? status : null);
     const targetType = type || (["Add Balance", "Expense", "Loan", "Split"].includes(status) || isTypeUpdate ? (type || status) : null);
+
+    let finalValidEntries = validEntries;
+    if (targetPaymentStatus) {
+      const autoSettled = validEntries.filter((e) => e.isAutoSettled);
+      if (autoSettled.length > 0) {
+        skippedCount += autoSettled.length;
+        finalValidEntries = validEntries.filter((e) => !e.isAutoSettled);
+      }
+      if (finalValidEntries.length === 0) {
+        return res.status(400).json({
+          success: false,
+          message: "Status cannot be changed for auto-settled entries.",
+          updatedCount: 0,
+          skippedCount,
+        });
+      }
+    }
+
+    const validIds = finalValidEntries.map((e) => e._id);
 
     if (targetType) {
       updateData.type = targetType;

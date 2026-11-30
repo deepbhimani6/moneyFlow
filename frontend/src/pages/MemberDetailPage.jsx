@@ -85,6 +85,15 @@ const MemberDetailPage = () => {
   };
 
   const handleToggleStatus = async (entry) => {
+    if (entry.isAutoSettled) {
+      setSnackbar({
+        open: true,
+        message: "Status cannot be changed for auto-settled entries.",
+        severity: "warning",
+      });
+      return;
+    }
+
     if (entry.canEdit === false) {
       setSnackbar({
         open: true,
@@ -150,7 +159,16 @@ const MemberDetailPage = () => {
     setBulkAnchorEl(null);
 
     const selectedEntries = entries.filter((e) => selectedIds.includes(e._id));
-    const editableEntries = selectedEntries.filter((e) => e.canEdit !== false);
+    const nonAutoSettled = selectedEntries.filter((e) => !e.isAutoSettled);
+    if (nonAutoSettled.length === 0 && selectedEntries.length > 0) {
+      setSnackbar({
+        open: true,
+        message: "Status cannot be changed for auto-settled entries.",
+        severity: "warning",
+      });
+      return;
+    }
+    const editableEntries = nonAutoSettled.filter((e) => e.canEdit !== false);
 
     if (editableEntries.length === 0) {
       setSnackbar({
@@ -318,26 +336,33 @@ const MemberDetailPage = () => {
     const isReceive = entry.directionType === "receive";
     const isPending = entry.paymentStatus === "Pending";
     const targetNext = isReceive ? (isPending ? "Received" : "Pending") : (isPending ? "Paid" : "Pending");
-    const canEdit = entry.canEdit !== false;
+    const isAutoSettled = Boolean(entry.isAutoSettled);
+    const canChangeStatus = entry.canEdit !== false && !isAutoSettled;
+
+    const tooltipTitle = isAutoSettled
+      ? "Status cannot be changed for auto-settled entries"
+      : entry.canEdit === false
+      ? "Only the creator of this entry can change the status"
+      : `Click to mark as ${targetNext}`;
 
     return (
-      <Tooltip title={canEdit ? `Click to mark as ${targetNext}` : "Only the creator of this entry can change the status"}>
-        <span>
+      <Tooltip title={tooltipTitle}>
+        <span style={{ display: "inline-block", cursor: canChangeStatus ? "pointer" : "not-allowed" }}>
           <Chip
             label={entry.paymentStatus}
             size="small"
             color={isPending ? "warning" : "success"}
             variant="outlined"
-            clickable={canEdit}
-            onClick={canEdit ? (e) => { e.stopPropagation(); handleToggleStatus(entry); } : undefined}
+            clickable={canChangeStatus}
+            onClick={canChangeStatus ? (e) => { e.stopPropagation(); handleToggleStatus(entry); } : undefined}
             sx={{
               height: 24,
               fontSize: "0.74rem",
               fontWeight: 600,
-              cursor: canEdit ? "pointer" : "not-allowed",
-              opacity: canEdit ? 1 : 0.75,
+              cursor: canChangeStatus ? "pointer" : "not-allowed",
+              opacity: canChangeStatus ? 1 : 0.8,
               transition: "all 0.15s ease",
-              "&:hover": canEdit ? { transform: "scale(1.05)" } : {},
+              "&:hover": canChangeStatus ? { transform: "scale(1.05)" } : {},
             }}
           />
         </span>

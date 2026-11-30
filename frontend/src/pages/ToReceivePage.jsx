@@ -226,6 +226,10 @@ const ToReceivePage = () => {
     () => selectedEntries.filter((e) => e.canEdit === false),
     [selectedEntries]
   );
+  const validStatusChangeEntries = useMemo(
+    () => selectedEntries.filter((e) => e.canEdit !== false && !e.isAutoSettled),
+    [selectedEntries]
+  );
 
   const handleConfirmBulkDelete = async () => {
     if (validDeletableEntries.length === 0) return;
@@ -264,19 +268,28 @@ const ToReceivePage = () => {
 
   const handleConfirmBulkStatusChange = async () => {
     const newStatus = confirmBulkStatus.newStatus;
-    if (validEditableEntries.length === 0 || !newStatus) return;
+    if (validStatusChangeEntries.length === 0 || !newStatus) {
+      if (selectedEntries.some((e) => e.isAutoSettled)) {
+        setSnackbar({
+          open: true,
+          message: "Status cannot be changed for auto-settled entries.",
+          severity: "warning",
+        });
+      }
+      return;
+    }
     try {
       setActionLoading(true);
       const res = await entryService.bulkUpdateStatus(
-        validEditableEntries.map((e) => e._id),
+        validStatusChangeEntries.map((e) => e._id),
         { paymentStatus: newStatus }
       );
-      const updatedCount = res.updatedCount || validEditableEntries.length;
-      const skippedCount = invalidEditableEntries.length;
+      const updatedCount = res.updatedCount || validStatusChangeEntries.length;
+      const skippedCount = selectedEntries.length - updatedCount;
       if (skippedCount > 0) {
         setSnackbar({
           open: true,
-          message: `Updated status for ${updatedCount} entries to ${newStatus}. ${skippedCount} entries were skipped (only creator can modify).`,
+          message: `Updated status for ${updatedCount} entries to ${newStatus}. ${skippedCount} entries were skipped.`,
           severity: "info",
         });
       } else {
@@ -302,6 +315,14 @@ const ToReceivePage = () => {
   };
 
   const handleToggleStatus = async (row) => {
+    if (row.isAutoSettled) {
+      setSnackbar({
+        open: true,
+        message: "Status cannot be changed for auto-settled entries.",
+        severity: "warning",
+      });
+      return;
+    }
     if (row.canEdit === false) {
       setSnackbar({
         open: true,
@@ -533,7 +554,13 @@ const ToReceivePage = () => {
                     <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 1, my: 1 }}>
                       <Box sx={{ display: "flex", alignItems: "center", gap: 0.75 }}>
                         {getTypeChip(rowType)}
-                        {row.canEdit === false ? (
+                        {row.isAutoSettled ? (
+                          <Tooltip title="Status cannot be changed for auto-settled entries">
+                            <span style={{ display: "inline-block", cursor: "not-allowed" }}>
+                              {getStatusChip(row.paymentStatus, undefined, true)}
+                            </span>
+                          </Tooltip>
+                        ) : row.canEdit === false ? (
                           <Tooltip title="Only the creator of this entry can change the status">
                             <span style={{ display: "inline-block", cursor: "not-allowed" }}>
                               {getStatusChip(row.paymentStatus, undefined, true)}
@@ -784,7 +811,13 @@ const ToReceivePage = () => {
                     <TableCell sx={{ whiteSpace: "nowrap" }}>{formatTime(row.time)}</TableCell>
                     <TableCell>{getTypeChip(rowType)}</TableCell>
                     <TableCell>
-                      {row.canEdit === false ? (
+                      {row.isAutoSettled ? (
+                        <Tooltip title="Status cannot be changed for auto-settled entries">
+                          <span style={{ display: "inline-block", cursor: "not-allowed" }}>
+                            {getStatusChip(row.paymentStatus, undefined, true)}
+                          </span>
+                        </Tooltip>
+                      ) : row.canEdit === false ? (
                         <Tooltip title="Only the creator of this entry can change the status">
                           <span style={{ display: "inline-block", cursor: "not-allowed" }}>
                             {getStatusChip(row.paymentStatus, undefined, true)}

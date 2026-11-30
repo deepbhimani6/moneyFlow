@@ -77,6 +77,10 @@ const toPaySchema = new mongoose.Schema(
       trim: true,
       default: "",
     },
+    isAutoSettled: {
+      type: Boolean,
+      default: false,
+    },
   },
   { timestamps: true }
 );

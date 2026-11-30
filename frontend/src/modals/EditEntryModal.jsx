@@ -357,17 +357,23 @@ const EditEntryModal = ({ open, onClose, entry, onEntryUpdated }) => {
           </FormControl>
 
           {/* Status (Pending / Received) */}
-          <FormControl fullWidth required>
+          <FormControl fullWidth required disabled={Boolean(entry?.isAutoSettled)}>
             <InputLabel id="edit-payment-status-label" required>Status</InputLabel>
             <Select
               labelId="edit-payment-status-label"
               value={paymentStatus}
               label="Status"
               onChange={(e) => setPaymentStatus(e.target.value)}
+              disabled={Boolean(entry?.isAutoSettled)}
             >
               <MenuItem value="Pending">Pending</MenuItem>
               <MenuItem value="Received">Received</MenuItem>
             </Select>
+            {entry?.isAutoSettled && (
+              <FormHelperText sx={{ color: "text.secondary" }}>
+                Status cannot be changed for auto-settled entries.
+              </FormHelperText>
+            )}
           </FormControl>
 
           {/* 3. Amounts */}
