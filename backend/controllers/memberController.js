@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const Member = require('../models/Member');
 const Entry = require('../models/Entry');
 const ToPay = require('../models/ToPay');
@@ -702,6 +703,7 @@ const autoSettleMemberEntriesIfBalanced = async (reqUserId, currentUser, member)
   const isBalanced = pendingReceive > 0 && Math.abs(pendingReceive - pendingPay) < 0.01;
 
   if (isBalanced) {
+    const settlementGroupId = new mongoose.Types.ObjectId().toString();
     const receiveIds = receiveEntries.map((e) => e._id);
     const payIds = payEntries.map((p) => p._id);
 
@@ -709,13 +711,13 @@ const autoSettleMemberEntriesIfBalanced = async (reqUserId, currentUser, member)
     if (receiveIds.length > 0) {
       await Entry.updateMany(
         { _id: { $in: receiveIds } },
-        { $set: { paymentStatus: 'Received', isAutoSettled: true } }
+        { $set: { paymentStatus: 'Received', isAutoSettled: true, settlementGroupId } }
       );
     }
     if (payIds.length > 0) {
       await ToPay.updateMany(
         { _id: { $in: payIds } },
-        { $set: { paymentStatus: 'Paid', isAutoSettled: true } }
+        { $set: { paymentStatus: 'Paid', isAutoSettled: true, settlementGroupId } }
       );
     }
 
@@ -724,7 +726,7 @@ const autoSettleMemberEntriesIfBalanced = async (reqUserId, currentUser, member)
     if (receiveSplitGroupIds.length > 0) {
       await ToPay.updateMany(
         { splitGroupId: { $in: receiveSplitGroupIds }, userId: { $ne: reqUserId } },
-        { $set: { paymentStatus: 'Paid', status: 'Paid', isAutoSettled: true } }
+        { $set: { paymentStatus: 'Paid', status: 'Paid', isAutoSettled: true, settlementGroupId } }
       );
     }
 
@@ -732,7 +734,7 @@ const autoSettleMemberEntriesIfBalanced = async (reqUserId, currentUser, member)
     if (paySplitGroupIds.length > 0) {
       await Entry.updateMany(
         { splitGroupId: { $in: paySplitGroupIds }, userId: { $ne: reqUserId } },
-        { $set: { paymentStatus: 'Received', status: 'Received', isAutoSettled: true } }
+        { $set: { paymentStatus: 'Received', status: 'Received', isAutoSettled: true, settlementGroupId } }
       );
     }
 
@@ -743,13 +745,13 @@ const autoSettleMemberEntriesIfBalanced = async (reqUserId, currentUser, member)
     for (const reg of receiveEntries.filter((e) => !e.splitGroupId && e.memberId)) {
       await ToPay.updateMany(
         { userId: reg.memberId, memberId: reqUserId, amount: reg.amount, date: reg.date },
-        { $set: { paymentStatus: 'Paid', status: 'Paid', isAutoSettled: true } }
+        { $set: { paymentStatus: 'Paid', status: 'Paid', isAutoSettled: true, settlementGroupId } }
       );
     }
     // Direct pending ToPay in other member's account matching reqUserId
     await ToPay.updateMany(
       { userId: memberDoc._id, memberId: reqUserId, paymentStatus: 'Pending' },
-      { $set: { paymentStatus: 'Paid', status: 'Paid', isAutoSettled: true } }
+      { $set: { paymentStatus: 'Paid', status: 'Paid', isAutoSettled: true, settlementGroupId } }
     );
     if (currentUserName) {
       const escapedName = currentUserName.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&');
@@ -759,7 +761,7 @@ const autoSettleMemberEntriesIfBalanced = async (reqUserId, currentUser, member)
           forFromName: { $regex: new RegExp(`^\\s*${escapedName}\\s*$`, 'i') },
           paymentStatus: 'Pending',
         },
-        { $set: { paymentStatus: 'Paid', status: 'Paid', isAutoSettled: true } }
+        { $set: { paymentStatus: 'Paid', status: 'Paid', isAutoSettled: true, settlementGroupId } }
       );
     }
 
@@ -767,13 +769,13 @@ const autoSettleMemberEntriesIfBalanced = async (reqUserId, currentUser, member)
     for (const reg of payEntries.filter((p) => !p.splitGroupId && p.memberId)) {
       await Entry.updateMany(
         { userId: reg.memberId, memberId: reqUserId, amount: reg.amount, date: reg.date },
-        { $set: { paymentStatus: 'Received', status: 'Received', isAutoSettled: true } }
+        { $set: { paymentStatus: 'Received', status: 'Received', isAutoSettled: true, settlementGroupId } }
       );
     }
     // Direct pending Entry in other member's account matching reqUserId
     await Entry.updateMany(
       { userId: memberDoc._id, memberId: reqUserId, paymentStatus: 'Pending' },
-      { $set: { paymentStatus: 'Received', status: 'Received', isAutoSettled: true } }
+      { $set: { paymentStatus: 'Received', status: 'Received', isAutoSettled: true, settlementGroupId } }
     );
     if (currentUserName) {
       const escapedName = currentUserName.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&');
@@ -783,7 +785,7 @@ const autoSettleMemberEntriesIfBalanced = async (reqUserId, currentUser, member)
           forFromName: { $regex: new RegExp(`^\\s*${escapedName}\\s*$`, 'i') },
           paymentStatus: 'Pending',
         },
-        { $set: { paymentStatus: 'Received', status: 'Received', isAutoSettled: true } }
+        { $set: { paymentStatus: 'Received', status: 'Received', isAutoSettled: true, settlementGroupId } }
       );
     }
 
@@ -793,6 +795,7 @@ const autoSettleMemberEntriesIfBalanced = async (reqUserId, currentUser, member)
       pendingPay: 0,
       netAmount: 0,
       settledType: 'Settled',
+      settlementGroupId,
       settledCount: receiveEntries.length + payEntries.length,
     };
   }
@@ -1409,14 +1412,16 @@ const getMemberEntriesDetail = async (req, res) => {
     }
 
     if (pendingReceiveAmount > 0 && Math.abs(pendingReceiveAmount - pendingPayAmount) < 0.01) {
-      await autoSettleMemberEntriesIfBalanced(currentUserId, currentUser, member);
+      const settleResult = await autoSettleMemberEntriesIfBalanced(currentUserId, currentUser, member);
       pendingReceiveAmount = 0;
       pendingPayAmount = 0;
+      const settlementGroupId = settleResult?.settlementGroupId || null;
       mReceive.forEach((e) => {
         if ((e.paymentStatus || 'Pending') === 'Pending' && e.type !== 'Add Balance') {
           e.paymentStatus = 'Received';
           e.status = 'Received';
           e.isAutoSettled = true;
+          e.settlementGroupId = settlementGroupId;
         }
       });
       mPay.forEach((p) => {
@@ -1424,6 +1429,7 @@ const getMemberEntriesDetail = async (req, res) => {
           p.paymentStatus = 'Paid';
           p.status = 'Paid';
           p.isAutoSettled = true;
+          p.settlementGroupId = settlementGroupId;
         }
       });
     }

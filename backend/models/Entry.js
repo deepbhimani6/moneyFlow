@@ -81,6 +81,11 @@ const entrySchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
+    settlementGroupId: {
+      type: String,
+      default: null,
+      index: true,
+    },
   },
   { timestamps: true }
 );

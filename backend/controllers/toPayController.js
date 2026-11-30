@@ -6,6 +6,10 @@ const Notification = require("../models/Notification");
 const crypto = require("crypto");
 const { capitalizeName } = require("../utils/formatters");
 const { sendEntryNotificationEmail } = require("../utils/email");
+const {
+  handleAutoSettledEntryDelete,
+  handleAutoSettledEntryUpdate,
+} = require("../utils/settlementHelper");
 
 // Helper to resolve or auto-create a Member when a new participant name is used
 const resolveOrCreateMember = async (item, user) => {
@@ -529,6 +533,19 @@ const updateToPayEntry = async (req, res) => {
       });
     }
 
+    // If the entry was auto-settled and amount or member changed, recalculate settlement group
+    const wasAutoSettled = Boolean(entry.isAutoSettled);
+    let groupUnsettled = false;
+    if (wasAutoSettled && (amount !== undefined || memberId !== undefined)) {
+      groupUnsettled = await handleAutoSettledEntryUpdate(entry, amount, memberId);
+      if (groupUnsettled) {
+        entry.isAutoSettled = false;
+        entry.settlementGroupId = null;
+        entry.paymentStatus = "Pending";
+        entry.status = "Pending";
+      }
+    }
+
     // Auto-settled entries cannot have their paymentStatus updated
     if (entry.isAutoSettled && nextPaymentStatus && nextPaymentStatus !== entry.paymentStatus) {
       return res.status(400).json({
@@ -792,6 +809,10 @@ const deleteToPayEntry = async (req, res) => {
       });
     }
 
+    if (entry.isAutoSettled || entry.settlementGroupId) {
+      await handleAutoSettledEntryDelete(entry);
+    }
+
     if (entry.splitGroupId) {
       // Notify recipient members before deleting
       const recipients = await Entry.find({ splitGroupId: entry.splitGroupId, userId: { $ne: req.user._id } });
@@ -970,6 +991,9 @@ const bulkDelete = async (req, res) => {
     const regularIdsToDelete = [];
 
     for (const item of validEntries) {
+      if (item.isAutoSettled || item.settlementGroupId) {
+        await handleAutoSettledEntryDelete(item);
+      }
       if (item.splitGroupId) {
         splitGroupIdsToDelete.add(item.splitGroupId);
       } else {

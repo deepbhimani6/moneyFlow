@@ -1,0 +1,138 @@
+const Entry = require('../models/Entry');
+const ToPay = require('../models/ToPay');
+
+/**
+ * Reverts all entries in a specific auto-settlement group back to Pending.
+ * ONLY entries belonging to this exact settlementGroupId are affected.
+ * Past or other settlement groups remain untouched.
+ */
+const unsettleSettlementGroup = async (settlementGroupId) => {
+  if (!settlementGroupId) return;
+
+  await Promise.all([
+    Entry.updateMany(
+      { settlementGroupId },
+      { $set: { paymentStatus: 'Pending', status: 'Pending', isAutoSettled: false, settlementGroupId: null } }
+    ),
+    ToPay.updateMany(
+      { settlementGroupId },
+      { $set: { paymentStatus: 'Pending', status: 'Pending', isAutoSettled: false, settlementGroupId: null } }
+    ),
+  ]);
+};
+
+/**
+ * Handles deletion of an auto-settled entry.
+ * When an entry from an auto-settled group is deleted, the balance is broken.
+ * All remaining entries from that specific group revert to Pending.
+ */
+const handleAutoSettledEntryDelete = async (entry) => {
+  if (!entry) return;
+
+  if (entry.settlementGroupId) {
+    await unsettleSettlementGroup(entry.settlementGroupId);
+  } else if (entry.isAutoSettled) {
+    // Legacy auto-settled entry without settlementGroupId
+    const memberConditions = [];
+    if (entry.memberId) memberConditions.push({ memberId: entry.memberId });
+    if (entry.forFromName) memberConditions.push({ forFromName: entry.forFromName });
+
+    const memberFilter = memberConditions.length > 0 ? { $or: memberConditions } : {};
+
+    await Promise.all([
+      Entry.updateMany(
+        { userId: entry.userId, isAutoSettled: true, settlementGroupId: null, ...memberFilter },
+        { $set: { paymentStatus: 'Pending', status: 'Pending', isAutoSettled: false } }
+      ),
+      ToPay.updateMany(
+        { userId: entry.userId, isAutoSettled: true, settlementGroupId: null, ...memberFilter },
+        { $set: { paymentStatus: 'Pending', status: 'Pending', isAutoSettled: false } }
+      ),
+    ]);
+  }
+};
+
+/**
+ * Handles update/edit of an auto-settled entry.
+ * If the amount or member changes, recalculates the balance of that settlement group.
+ * If the balance is broken, all entries from that specific group revert to Pending.
+ *
+ * @returns {Promise<boolean>} True if the group was unsettled, false otherwise.
+ */
+const handleAutoSettledEntryUpdate = async (oldEntry, newAmount, newMemberId = null) => {
+  if (!oldEntry || (!oldEntry.settlementGroupId && !oldEntry.isAutoSettled)) {
+    return false;
+  }
+
+  const memberChanged = newMemberId && String(newMemberId) !== String(oldEntry.memberId);
+  const amountChanged = newAmount !== undefined && Number(newAmount) !== Number(oldEntry.amount);
+
+  // If neither amount nor member changed, settlement group remains intact
+  if (!memberChanged && !amountChanged) {
+    return false;
+  }
+
+  if (oldEntry.settlementGroupId) {
+    if (!memberChanged && amountChanged) {
+      // Check if the group happens to still be balanced with the new amount
+      const [receiveEntries, payEntries] = await Promise.all([
+        Entry.find({ settlementGroupId: oldEntry.settlementGroupId }),
+        ToPay.find({ settlementGroupId: oldEntry.settlementGroupId }),
+      ]);
+
+      let totalReceive = 0;
+      for (const e of receiveEntries) {
+        if (String(e._id) === String(oldEntry._id)) {
+          totalReceive += Number(newAmount) || 0;
+        } else {
+          totalReceive += Number(e.amount) || 0;
+        }
+      }
+
+      let totalPay = 0;
+      for (const p of payEntries) {
+        if (String(p._id) === String(oldEntry._id)) {
+          totalPay += Number(newAmount) || 0;
+        } else {
+          totalPay += Number(p.amount) || 0;
+        }
+      }
+
+      if (Math.abs(totalReceive - totalPay) < 0.01 && totalReceive > 0) {
+        // Still balanced!
+        return false;
+      }
+    }
+
+    // Broken: unsettle all entries from that specific group
+    await unsettleSettlementGroup(oldEntry.settlementGroupId);
+    return true;
+  } else if (oldEntry.isAutoSettled) {
+    // Legacy auto-settled entry
+    const memberConditions = [];
+    if (oldEntry.memberId) memberConditions.push({ memberId: oldEntry.memberId });
+    if (oldEntry.forFromName) memberConditions.push({ forFromName: oldEntry.forFromName });
+
+    const memberFilter = memberConditions.length > 0 ? { $or: memberConditions } : {};
+
+    await Promise.all([
+      Entry.updateMany(
+        { userId: oldEntry.userId, isAutoSettled: true, settlementGroupId: null, ...memberFilter },
+        { $set: { paymentStatus: 'Pending', status: 'Pending', isAutoSettled: false } }
+      ),
+      ToPay.updateMany(
+        { userId: oldEntry.userId, isAutoSettled: true, settlementGroupId: null, ...memberFilter },
+        { $set: { paymentStatus: 'Pending', status: 'Pending', isAutoSettled: false } }
+      ),
+    ]);
+    return true;
+  }
+
+  return false;
+};
+
+module.exports = {
+  unsettleSettlementGroup,
+  handleAutoSettledEntryDelete,
+  handleAutoSettledEntryUpdate,
+};
