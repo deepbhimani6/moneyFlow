@@ -168,7 +168,7 @@ const EditForSelfModal = ({ open, onClose, entry, onEntryUpdated }) => {
             {isSplit && (
               <Chip
                 icon={<CallSplitIcon sx={{ "&&": { fontSize: 16 } }} />}
-                label="Split Expense"
+                label="Split"
                 size="small"
                 color="info"
                 variant="outlined"
