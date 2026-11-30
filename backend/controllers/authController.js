@@ -12,6 +12,7 @@ const generateToken = (user) => {
       id: user._id,
       email: user.email,
       username: user.username,
+      tokenVersion: Number(user.tokenVersion) || 0,
     },
     JWT_SECRET,
     { expiresIn: '30d' }
@@ -30,6 +31,46 @@ const getSanitizedUser = (user) => {
     joinDate: user.joinDate || user.createdAt,
     createdAt: user.createdAt,
   };
+};
+
+// Link member and inviter directories reciprocally while preserving existing custom contact overrides
+const ensureDirectoryContact = (owner, contact) => {
+  const contactIdStr = contact._id.toString();
+  if (!owner.members) owner.members = [];
+  if (!owner.memberCustomNames) owner.memberCustomNames = new Map();
+  if (!owner.memberCustomPhoneNumbers) owner.memberCustomPhoneNumbers = new Map();
+
+  if (!owner.members.some((id) => String(id) === contactIdStr)) {
+    owner.members.push(contact._id);
+  }
+  const hasCustomName = typeof owner.memberCustomNames.get === 'function'
+    ? owner.memberCustomNames.has(contactIdStr)
+    : owner.memberCustomNames[contactIdStr] !== undefined;
+  if (!hasCustomName) {
+    owner.memberCustomNames.set(contactIdStr, contact.fullName);
+  }
+  const hasCustomPhone = typeof owner.memberCustomPhoneNumbers.get === 'function'
+    ? owner.memberCustomPhoneNumbers.has(contactIdStr)
+    : owner.memberCustomPhoneNumbers[contactIdStr] !== undefined;
+  if (!hasCustomPhone) {
+    owner.memberCustomPhoneNumbers.set(contactIdStr, contact.phoneNumber || '');
+  }
+};
+
+const linkMemberWithInviter = async (member) => {
+  if (!member.invitedBy || member.inviterLinked) return;
+  const inviter = await Member.findById(member.invitedBy);
+  if (inviter) {
+    ensureDirectoryContact(member, inviter);
+    member.inviterLinked = true;
+    await member.save();
+
+    ensureDirectoryContact(inviter, member);
+    await inviter.save();
+  } else {
+    member.inviterLinked = true;
+    await member.save();
+  }
 };
 
 // @desc    Register a new user
@@ -59,70 +100,47 @@ const register = async (req, res) => {
     }
 
     const cleanEmail = email.trim().toLowerCase();
+    let cleanUsername = username ? username.trim() : '';
     const existingEmail = await Member.findOne({
       email: { $regex: new RegExp(`^${cleanEmail.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') },
     });
     if (existingEmail) {
-      if (existingEmail.hasLoggedIn || existingEmail.joinDate) {
+      if (!existingEmail.isUserDeleted && (existingEmail.hasLoggedIn || existingEmail.joinDate)) {
         return res.status(400).json({
           success: false,
           message: 'This email address already exists.',
         });
       }
 
-      // If member was previously invited/added but hasn't joined yet, allow them to join and set their own personal profile
+      if (cleanUsername && cleanUsername.toLowerCase() !== (existingEmail.username || '').toLowerCase()) {
+        const existingUsername = await Member.findOne({
+          username: { $regex: new RegExp(`^${cleanUsername.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') },
+          _id: { $ne: existingEmail._id },
+        });
+        if (existingUsername) {
+          return res.status(400).json({
+            success: false,
+            message: 'This username already exists.',
+          });
+        }
+      }
+
+      // If member was previously invited/added or removed from Users, allow them to join and set their own personal profile
       existingEmail.fullName = capitalizeName(fullName);
       existingEmail.phoneNumber = phoneNumber ? phoneNumber.trim() : '';
-      if (cleanUsername) existingEmail.username = cleanUsername;
+      if (cleanUsername) {
+        existingEmail.username = cleanUsername;
+      } else if (!existingEmail.username) {
+        existingEmail.username = cleanEmail.split('@')[0];
+      }
       existingEmail.password = password;
       existingEmail.hasLoggedIn = true;
       existingEmail.joinDate = new Date();
+      existingEmail.isUserDeleted = false;
       await existingEmail.save();
 
       // Reciprocal link between inviter and new member
-      if (existingEmail.invitedBy && !existingEmail.inviterLinked) {
-        const inviter = await Member.findById(existingEmail.invitedBy);
-        if (inviter) {
-          const inviterIdStr = inviter._id.toString();
-          const newIdStr = existingEmail._id.toString();
-
-          // Initialize custom directories on new member
-          if (!existingEmail.members) existingEmail.members = [];
-          if (!existingEmail.memberCustomNames) existingEmail.memberCustomNames = new Map();
-          if (!existingEmail.memberCustomPhoneNumbers) existingEmail.memberCustomPhoneNumbers = new Map();
-          if (!existingEmail.members.some((id) => String(id) === inviterIdStr)) {
-            existingEmail.members.push(inviter._id);
-          }
-          existingEmail.memberCustomNames.set(inviterIdStr, inviter.fullName);
-          existingEmail.memberCustomPhoneNumbers.set(inviterIdStr, inviter.phoneNumber || '');
-          existingEmail.inviterLinked = true;
-          await existingEmail.save();
-
-          // Initialize custom directories on inviter if not already set
-          if (!inviter.members) inviter.members = [];
-          if (!inviter.memberCustomNames) inviter.memberCustomNames = new Map();
-          if (!inviter.memberCustomPhoneNumbers) inviter.memberCustomPhoneNumbers = new Map();
-          if (!inviter.members.some((id) => String(id) === newIdStr)) {
-            inviter.members.push(existingEmail._id);
-          }
-          const hasInviterCustomName = typeof inviter.memberCustomNames.get === 'function'
-            ? inviter.memberCustomNames.has(newIdStr)
-            : inviter.memberCustomNames[newIdStr] !== undefined;
-          if (!hasInviterCustomName) {
-            inviter.memberCustomNames.set(newIdStr, existingEmail.fullName);
-          }
-          const hasInviterCustomPhone = typeof inviter.memberCustomPhoneNumbers.get === 'function'
-            ? inviter.memberCustomPhoneNumbers.has(newIdStr)
-            : inviter.memberCustomPhoneNumbers[newIdStr] !== undefined;
-          if (!hasInviterCustomPhone) {
-            inviter.memberCustomPhoneNumbers.set(newIdStr, existingEmail.phoneNumber || '');
-          }
-          await inviter.save();
-        } else {
-          existingEmail.inviterLinked = true;
-          await existingEmail.save();
-        }
-      }
+      await linkMemberWithInviter(existingEmail);
 
       const token = generateToken(existingEmail);
       return res.status(201).json({
@@ -133,7 +151,6 @@ const register = async (req, res) => {
       });
     }
 
-    let cleanUsername = username ? username.trim() : '';
     if (cleanUsername) {
       const existingUsername = await Member.findOne({
         username: { $regex: new RegExp(`^${cleanUsername}$`, 'i') },
@@ -226,7 +243,7 @@ const login = async (req, res) => {
       }
     }
 
-    if (!user) {
+    if (!user || user.isUserDeleted) {
       return res.status(401).json({
         success: false,
         message: 'Invalid email/username or password.',
@@ -251,57 +268,19 @@ const login = async (req, res) => {
 
     // When an invited member logs in with email & password:
     // 1. Reciprocal linking between inviter and invited member
-    if (user.invitedBy && !user.inviterLinked) {
-      const inviter = await Member.findById(user.invitedBy);
-      if (inviter) {
-        const inviterIdStr = inviter._id.toString();
-        const userIdStr = user._id.toString();
-
-        if (!user.members) user.members = [];
-        if (!user.memberCustomNames) user.memberCustomNames = new Map();
-        if (!user.memberCustomPhoneNumbers) user.memberCustomPhoneNumbers = new Map();
-        if (!user.members.some((id) => String(id) === inviterIdStr)) {
-          user.members.push(inviter._id);
-        }
-        user.memberCustomNames.set(inviterIdStr, inviter.fullName);
-        user.memberCustomPhoneNumbers.set(inviterIdStr, inviter.phoneNumber || '');
-        user.inviterLinked = true;
-        await user.save();
-
-        if (!inviter.members) inviter.members = [];
-        if (!inviter.memberCustomNames) inviter.memberCustomNames = new Map();
-        if (!inviter.memberCustomPhoneNumbers) inviter.memberCustomPhoneNumbers = new Map();
-        if (!inviter.members.some((id) => String(id) === userIdStr)) {
-          inviter.members.push(user._id);
-        }
-        const hasInviterCustomName = typeof inviter.memberCustomNames.get === 'function'
-          ? inviter.memberCustomNames.has(userIdStr)
-          : inviter.memberCustomNames[userIdStr] !== undefined;
-        if (!hasInviterCustomName) {
-          inviter.memberCustomNames.set(userIdStr, user.fullName);
-        }
-        const hasInviterCustomPhone = typeof inviter.memberCustomPhoneNumbers.get === 'function'
-          ? inviter.memberCustomPhoneNumbers.has(userIdStr)
-          : inviter.memberCustomPhoneNumbers[userIdStr] !== undefined;
-        if (!hasInviterCustomPhone) {
-          inviter.memberCustomPhoneNumbers.set(userIdStr, user.phoneNumber || '');
-        }
-        await inviter.save();
-      } else {
-        user.inviterLinked = true;
-        await user.save();
-      }
-    }
+    await linkMemberWithInviter(user);
 
     // 2. When a member logs in for the first time, record their joinDate and mark as logged in
-    if (!user.hasLoggedIn || !user.joinDate) {
+    if (!user.hasLoggedIn || !user.joinDate || user.isUserDeleted) {
       const now = new Date();
       user.hasLoggedIn = true;
       user.joinDate = user.joinDate || now;
+      user.isUserDeleted = false;
       await Member.findByIdAndUpdate(user._id, {
         $set: {
           hasLoggedIn: true,
           joinDate: user.joinDate,
+          isUserDeleted: false,
         },
       });
     }
@@ -349,7 +328,7 @@ const forgotPassword = async (req, res) => {
     const cleanEmail = email.trim().toLowerCase();
     const member = await Member.findOne({ email: cleanEmail });
 
-    if (!member) {
+    if (!member || member.isUserDeleted) {
       return res.status(404).json({
         success: false,
         message: 'No account found with this email address.',

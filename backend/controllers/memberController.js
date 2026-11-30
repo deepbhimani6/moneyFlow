@@ -113,6 +113,33 @@ const getAppUrl = (req) => {
   return process.env.APP_URL || 'https://moneyflow-5a2a.onrender.com';
 };
 
+const deliverMemberInvite = async ({ member, inviterId, appUrl, inviteDate }) => {
+  const inviteLink = `${appUrl}/login?from=mail&invited=true${member.email ? `&email=${encodeURIComponent(member.email)}` : ''}`;
+  let temporaryPassword = member.password;
+  if (!temporaryPassword || temporaryPassword.startsWith('$2a$') || temporaryPassword.startsWith('$2b$')) {
+    temporaryPassword = generateSecurePassword();
+    member.password = temporaryPassword; // will be hashed by pre-save hook
+  }
+
+  const emailResult = await sendInviteEmail({
+    toEmail: member.email,
+    fullName: member.fullName,
+    username: member.username,
+    temporaryPassword,
+    inviteLink,
+  });
+
+  if (emailResult.success) {
+    member.inviteSent = true;
+    member.lastInviteSentAt = inviteDate;
+    member.invitedBy = inviterId;
+    member.inviterLinked = false;
+    member.isUserDeleted = false;
+  }
+
+  return { emailResult, temporaryPassword };
+};
+
 // @desc    Get all members for the authenticated user
 // @route   GET /api/members
 const getMembers = async (req, res) => {
@@ -338,22 +365,62 @@ const createMember = async (req, res) => {
         });
       }
 
-      // 2. Member already exists in app -> directly add to current user's members directory
+      const isActiveJoinedUser = Boolean(
+        !existingMember.isUserDeleted && (existingMember.hasLoggedIn || existingMember.joinDate)
+      );
+
       const mIdStr = existingMember._id.toString();
       if (!currentUser.memberCustomNames) currentUser.memberCustomNames = new Map();
       if (!currentUser.memberCustomPhoneNumbers) currentUser.memberCustomPhoneNumbers = new Map();
-      if (!currentUser.members.some((id) => String(id) === mIdStr)) {
-        currentUser.members.push(existingMember._id);
-      }
+      if (!currentUser.memberInviteDates) currentUser.memberInviteDates = new Map();
+      currentUser.members.push(existingMember._id);
       currentUser.memberCustomNames.set(mIdStr, formattedFullName);
       currentUser.memberCustomPhoneNumbers.set(mIdStr, phoneNumber ? phoneNumber.trim() : '');
-      // Ensure any stale invite date for this member is wiped for this user
-      if (currentUser.memberInviteDates) {
-        if (typeof currentUser.memberInviteDates.delete === 'function') {
-          currentUser.memberInviteDates.delete(mIdStr);
+
+      if (!isActiveJoinedUser) {
+        existingMember.isUserDeleted = false;
+        let invitedNow = false;
+        const inviteDate = new Date();
+        if (sendLink) {
+          const { emailResult } = await deliverMemberInvite({
+            member: existingMember,
+            inviterId: currentUser._id,
+            appUrl: getAppUrl(req),
+            inviteDate,
+          });
+          if (emailResult.success) {
+            invitedNow = true;
+            currentUser.memberInviteDates.set(mIdStr, inviteDate);
+          }
         } else {
-          delete currentUser.memberInviteDates[mIdStr];
+          if (typeof currentUser.memberInviteDates.delete === 'function') {
+            currentUser.memberInviteDates.delete(mIdStr);
+          } else {
+            delete currentUser.memberInviteDates[mIdStr];
+          }
         }
+        await existingMember.save();
+        await currentUser.save();
+
+        const dataObj = existingMember.toObject ? existingMember.toObject() : { ...existingMember };
+        dataObj.fullName = formattedFullName;
+        dataObj.phoneNumber = phoneNumber ? phoneNumber.trim() : '';
+        dataObj.inviteSent = invitedNow;
+        dataObj.lastInviteSentAt = invitedNow ? inviteDate : null;
+
+        return res.status(200).json({
+          success: true,
+          data: dataObj,
+          alreadyRegistered: false,
+          message: invitedNow ? 'Member invited successfully.' : 'Member created successfully.',
+        });
+      }
+
+      // 2. Member already active in app -> directly add to current user's members directory
+      if (typeof currentUser.memberInviteDates.delete === 'function') {
+        currentUser.memberInviteDates.delete(mIdStr);
+      } else {
+        delete currentUser.memberInviteDates[mIdStr];
       }
       await currentUser.save();
 
@@ -425,20 +492,12 @@ const createMember = async (req, res) => {
 
     // Check if invite link checkbox was checked
     if (sendLink) {
-      const appUrl = getAppUrl(req);
-      const inviteLink = `${appUrl}/login?from=mail&invited=true${member.email ? `&email=${encodeURIComponent(member.email)}` : ''}`;
-      const emailResult = await sendInviteEmail({
-        toEmail: member.email,
-        fullName: member.fullName,
-        username: member.username,
-        temporaryPassword: temporaryPassword,
-        inviteLink,
+      await deliverMemberInvite({
+        member,
+        inviterId: req.user ? req.user._id : null,
+        appUrl: getAppUrl(req),
+        inviteDate: new Date(),
       });
-
-      if (emailResult.success) {
-        member.inviteSent = true;
-        member.lastInviteSentAt = new Date();
-      }
     } else {
       member.inviteSent = false;
       member.lastInviteSentAt = null;
@@ -896,30 +955,18 @@ const sendInviteToMember = async (req, res) => {
       });
     }
 
-    const appUrl = getAppUrl(req);
-    const inviteLink = `${appUrl}/login?from=mail&invited=true${member.email ? `&email=${encodeURIComponent(member.email)}` : ''}`;
-    let temporaryPassword = member.password;
-    if (!temporaryPassword || temporaryPassword.startsWith('$2a$') || temporaryPassword.startsWith('$2b$')) {
-      temporaryPassword = generateSecurePassword();
-      member.password = temporaryPassword; // will be hashed by pre-save hook
-    }
-
-    const emailResult = await sendInviteEmail({
-      toEmail: member.email,
-      fullName: member.fullName,
-      username: member.username,
-      temporaryPassword,
-      inviteLink,
+    const inviteDate = new Date();
+    const { emailResult } = await deliverMemberInvite({
+      member,
+      inviterId: req.user._id,
+      appUrl: getAppUrl(req),
+      inviteDate,
     });
 
     if (!emailResult.success) {
       return res.status(500).json({ success: false, message: `Email failed: ${emailResult.error}` });
     }
 
-    const inviteDate = new Date();
-    member.inviteSent = true;
-    member.lastInviteSentAt = inviteDate;
-    member.invitedBy = req.user._id;
     await member.save();
 
     const currentUser = await getOrSyncCurrentUser(req.user);
@@ -979,25 +1026,14 @@ const bulkInviteMembers = async (req, res) => {
 
     const results = await Promise.allSettled(
       validMembers.map(async (member) => {
-        let temporaryPassword = member.password;
-        if (!temporaryPassword || temporaryPassword.startsWith('$2a$') || temporaryPassword.startsWith('$2b$')) {
-          temporaryPassword = generateSecurePassword();
-          member.password = temporaryPassword;
-        }
-
-        const inviteLink = `${appUrl}/login?from=mail&invited=true${member.email ? `&email=${encodeURIComponent(member.email)}` : ''}`;
-        const emailResult = await sendInviteEmail({
-          toEmail: member.email,
-          fullName: member.fullName,
-          username: member.username,
-          temporaryPassword,
-          inviteLink,
+        const { emailResult } = await deliverMemberInvite({
+          member,
+          inviterId: req.user._id,
+          appUrl,
+          inviteDate,
         });
 
         if (emailResult.success) {
-          member.invitedBy = req.user._id;
-          member.inviteSent = true;
-          member.lastInviteSentAt = inviteDate;
           await member.save();
           if (currentUser) {
             currentUser.memberInviteDates.set(member._id.toString(), inviteDate);
@@ -1092,6 +1128,14 @@ const checkMemberEmail = async (req, res) => {
       }
     }
 
+    const isActiveJoinedUser = Boolean(
+      !existingMember.isUserDeleted && (existingMember.hasLoggedIn || existingMember.joinDate)
+    );
+
+    if (!isAlreadyInDirectory && !isActiveJoinedUser) {
+      return res.json({ success: true, exists: false });
+    }
+
     return res.json({
       success: true,
       exists: true,
@@ -1102,7 +1146,7 @@ const checkMemberEmail = async (req, res) => {
         phoneNumber: existingMember.phoneNumber || '',
         username: existingMember.username || '',
         email: existingMember.email,
-        hasLoggedIn: Boolean(existingMember.hasLoggedIn || existingMember.joinDate),
+        hasLoggedIn: isActiveJoinedUser,
       },
       message: isAlreadyInDirectory
         ? 'This member is already in your members list.'

@@ -974,7 +974,7 @@ const UsersPage = () => {
             </Alert>
           )}
           <Typography variant="caption" color="text.secondary">
-            This action cannot be undone. Admin can delete all persons without restrictions.
+            Removing this user revokes their app login and removes them from Users. Existing member records and entries stay on the Members page so you can send a new invite link.
           </Typography>
         </DialogContent>
         <DialogActions sx={{ p: 2 }}>
@@ -1051,7 +1051,7 @@ const UsersPage = () => {
             </Alert>
           )}
           <Typography variant="caption" color="text.secondary">
-            This action cannot be undone. Admin can delete all persons without restrictions.
+            Removing this user revokes their app login and removes them from Users. Existing member records and entries stay on the Members page so you can send a new invite link.
           </Typography>
         </DialogContent>
         <DialogActions sx={{ p: 2 }}>

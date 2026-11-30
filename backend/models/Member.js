@@ -58,6 +58,15 @@ const memberSchema = new mongoose.Schema(
       type: Date,
       default: null,
     },
+    isUserDeleted: {
+      type: Boolean,
+      default: false,
+      index: true,
+    },
+    tokenVersion: {
+      type: Number,
+      default: 0,
+    },
     resetPasswordToken: {
       type: String,
       default: null,

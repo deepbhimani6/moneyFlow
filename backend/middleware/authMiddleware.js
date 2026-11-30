@@ -4,6 +4,14 @@ const Profile = require('../models/Profile');
 
 const JWT_SECRET = process.env.JWT_SECRET || 'moneyflow_super_secret_jwt_key_2026';
 
+const isTokenValidForUser = (user, decoded) => {
+  if (!user || user.isUserDeleted) return false;
+  if (!user.hasLoggedIn && !user.joinDate) return false;
+  const userTokenVersion = Number(user.tokenVersion) || 0;
+  const decodedTokenVersion = Number(decoded?.tokenVersion) || 0;
+  return userTokenVersion === decodedTokenVersion;
+};
+
 const protect = async (req, res, next) => {
   let token;
 
@@ -22,6 +30,13 @@ const protect = async (req, res, next) => {
 
       if (!user && decoded.email) {
         user = await Member.findOne({ email: decoded.email.toLowerCase() }).select('-password');
+      }
+
+      if (user && !isTokenValidForUser(user, decoded)) {
+        return res.status(401).json({
+          success: false,
+          message: 'User account has been removed or session expired. Please log in again.',
+        });
       }
 
       // Fallback check in Profile if member record isn't found
@@ -107,7 +122,7 @@ const resolveAuthUser = async (req, res, next) => {
         user = await Member.findOne({ email: decoded.email.toLowerCase() }).select('-password');
       }
 
-      if (user) {
+      if (user && isTokenValidForUser(user, decoded)) {
         req.user = user;
       }
     } catch {

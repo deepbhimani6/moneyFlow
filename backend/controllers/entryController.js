@@ -281,7 +281,7 @@ const createEntry = async (req, res) => {
             splitGroupId: linkGroupId,
           }).catch((e) => console.error('[Notification Error]:', e.message));
 
-          if (recipientMember.email) {
+          if (recipientMember.email && !recipientMember.isUserDeleted) {
             sendEntryNotificationEmail({
               toEmail: recipientMember.email,
               recipientName: recipientMember.fullName,
@@ -411,7 +411,7 @@ const createEntry = async (req, res) => {
         }).catch((e) => console.error('[Notification Error]:', e.message));
 
         // Email notification to the recipient member
-        if (recipientMember.email) {
+        if (recipientMember.email && !recipientMember.isUserDeleted) {
           sendEntryNotificationEmail({
             toEmail: recipientMember.email,
             recipientName: recipientMember.fullName,

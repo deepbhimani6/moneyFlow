@@ -49,6 +49,7 @@ const getUsers = async (req, res) => {
 
     const andConditions = [
       { _id: { $ne: currentUserId } },
+      { isUserDeleted: { $ne: true } },
     ];
 
     if (search && search.trim()) {
@@ -263,7 +264,38 @@ const updateUser = async (req, res) => {
   }
 };
 
-// @desc    Delete a user without restrictions (Admin only)
+// Revoke app login access while keeping member records and directory entries intact
+const revokeUserAccounts = async (userIds) => {
+  if (!userIds || userIds.length === 0) return;
+
+  await Member.updateMany(
+    { _id: { $in: userIds } },
+    {
+      $set: {
+        hasLoggedIn: false,
+        joinDate: null,
+        inviteSent: false,
+        lastInviteSentAt: null,
+        invitedBy: null,
+        inviterLinked: false,
+        password: '',
+        resetPasswordToken: null,
+        resetPasswordCode: null,
+        resetPasswordExpires: null,
+        isUserDeleted: true,
+      },
+      $inc: { tokenVersion: 1 },
+    }
+  );
+
+  const unsetInviteDates = {};
+  for (const id of userIds) {
+    unsetInviteDates[`memberInviteDates.${String(id)}`] = '';
+  }
+  await Member.updateMany({}, { $unset: unsetInviteDates });
+};
+
+// @desc    Remove user access while keeping member records intact (Admin only)
 // @route   DELETE /api/users/:id
 const deleteUser = async (req, res) => {
   try {
@@ -286,13 +318,11 @@ const deleteUser = async (req, res) => {
       });
     }
 
-    // Admin can delete all person without restrictions
-    await Member.findByIdAndDelete(user._id);
-    await Member.updateMany({}, { $pull: { members: user._id } });
+    await revokeUserAccounts([user._id]);
 
     res.json({
       success: true,
-      message: `User '${user.fullName}' deleted.`,
+      message: `User '${user.fullName}' removed. They remain on Members page for re-inviting.`,
       deletedUserName: user.fullName,
     });
   } catch (error) {
@@ -300,7 +330,7 @@ const deleteUser = async (req, res) => {
   }
 };
 
-// @desc    Bulk delete users without restrictions (Admin only)
+// @desc    Bulk remove user access while keeping member records intact (Admin only)
 // @route   POST /api/users/bulk-delete
 const bulkDeleteUsers = async (req, res) => {
   try {
@@ -310,15 +340,26 @@ const bulkDeleteUsers = async (req, res) => {
     }
 
     const currentUserId = req.user ? String(req.user._id) : null;
-    const validIds = ids.filter((id) => String(id) !== currentUserId);
+    const currentUserEmail = req.user && req.user.email ? req.user.email.toLowerCase().trim() : null;
 
-    // Admin deletes all selected persons completely without restrictions
-    await Member.deleteMany({ _id: { $in: validIds } });
-    await Member.updateMany({}, { $pull: { members: { $in: validIds } } });
+    const targetUsers = await Member.find({ _id: { $in: ids }, isUserDeleted: { $ne: true } }).select('_id email');
+    const validIds = targetUsers
+      .filter(
+        (u) =>
+          (!currentUserId || String(u._id) !== currentUserId) &&
+          (!currentUserEmail || !u.email || u.email.toLowerCase().trim() !== currentUserEmail)
+      )
+      .map((u) => u._id);
+
+    if (validIds.length === 0) {
+      return res.status(400).json({ success: false, message: 'No eligible users selected.' });
+    }
+
+    await revokeUserAccounts(validIds);
 
     res.json({
       success: true,
-      message: `${validIds.length} user(s) deleted.`,
+      message: `${validIds.length} user(s) removed. They remain on Members page for re-inviting.`,
       deletedUsersCount: validIds.length,
     });
   } catch (error) {
@@ -371,6 +412,7 @@ const sendInviteToUser = async (req, res) => {
 
     user.inviteSent = true;
     user.lastInviteSentAt = new Date();
+    user.isUserDeleted = false;
     await user.save();
 
     res.json({ success: true, message: `Invite sent to ${user.email}.` });
@@ -434,6 +476,7 @@ const bulkInviteUsers = async (req, res) => {
         if (emailResult.success) {
           user.inviteSent = true;
           user.lastInviteSentAt = new Date();
+          user.isUserDeleted = false;
           await user.save();
           return { success: true, email: user.email };
         } else {
