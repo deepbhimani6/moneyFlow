@@ -212,7 +212,7 @@ const EditForSelfModal = ({ open, onClose, entry, onEntryUpdated }) => {
                   {splitGroupMembers.map((m) => (
                     <Chip
                       key={m._id}
-                      label={`${m.forFromName || "Participant"} (₹${formatAmount(m.amount)})`}
+                      label={`${m.fromName || m.forFromName || "Participant"} (₹${formatAmount(m.amount)})`}
                       size="small"
                       color={m._id === entry._id ? "primary" : "default"}
                       variant={m._id === entry._id ? "filled" : "outlined"}

@@ -11,6 +11,7 @@ const getForSelfEntries = async (req, res) => {
       type,
       status,
       paymentStatus,
+      fromName,
       forFromName,
       name,
       search,
@@ -69,12 +70,15 @@ const getForSelfEntries = async (req, res) => {
       });
     }
 
-    // 3. Member / ForFrom Name
-    const targetName = forFromName || name;
+    // 3. Member / From / ForFrom Name
+    const targetName = fromName || forFromName || name;
     if (targetName && targetName.trim()) {
       const cleanName = targetName.trim().replace(/[-[\]{}()*+?.,\\^$|#\s]/g, "\\$&");
       andConditions.push({
-        forFromName: { $regex: cleanName, $options: "i" },
+        $or: [
+          { fromName: { $regex: cleanName, $options: "i" } },
+          { forFromName: { $regex: cleanName, $options: "i" } },
+        ],
       });
     }
 
@@ -83,6 +87,7 @@ const getForSelfEntries = async (req, res) => {
       const s = search.trim().replace(/[-[\]{}()*+?.,\\^$|#\s]/g, "\\$&");
       andConditions.push({
         $or: [
+          { fromName: { $regex: s, $options: "i" } },
           { forFromName: { $regex: s, $options: "i" } },
           { description: { $regex: s, $options: "i" } },
           { type: { $regex: s, $options: "i" } },
@@ -128,15 +133,25 @@ const getForSelfEntries = async (req, res) => {
 
     const netBalance = totalBalanceAdded - totalPersonalExpenses;
 
+    const formattedEntries = entries.map((e) => {
+      const obj = e.toObject ? e.toObject({ virtuals: true }) : { ...e };
+      const resolvedName = obj.fromName || obj.forFromName || "Myself (You)";
+      return {
+        ...obj,
+        fromName: resolvedName,
+        forFromName: resolvedName,
+      };
+    });
+
     res.json({
       success: true,
-      count: entries.length,
+      count: formattedEntries.length,
       stats: {
         totalBalanceAdded: Math.trunc(totalBalanceAdded),
         totalPersonalExpenses: Math.trunc(totalPersonalExpenses),
         netBalance: Math.trunc(netBalance),
       },
-      data: entries,
+      data: formattedEntries,
     });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
@@ -147,7 +162,8 @@ const getForSelfEntries = async (req, res) => {
 // @route   POST /api/for-self
 const createForSelfEntry = async (req, res) => {
   try {
-    const { forFromName, type, status, paymentStatus, amount, date, time, description } = req.body;
+    const { fromName, forFromName, type, status, paymentStatus, amount, date, time, description } = req.body;
+    const resolvedFromName = (fromName && fromName.trim()) || (forFromName && forFromName.trim()) || "Myself (You)";
 
     const entryType = type || status || "Expense";
     const parsedAmount = Math.trunc(Number(amount));
@@ -161,7 +177,8 @@ const createForSelfEntry = async (req, res) => {
 
     const newEntry = await ForSelf.create({
       userId: req.user._id,
-      forFromName: (forFromName && forFromName.trim()) || "Myself (You)",
+      fromName: resolvedFromName,
+      forFromName: resolvedFromName,
       type: entryType,
       status: entryType,
       paymentStatus: paymentStatus || "Paid",
@@ -202,7 +219,8 @@ const createForSelfEntry = async (req, res) => {
 // @route   PUT /api/for-self/:id
 const updateForSelfEntry = async (req, res) => {
   try {
-    const { forFromName, type, status, paymentStatus, amount, totalAmount, date, time, description } = req.body;
+    const { fromName, forFromName, type, status, paymentStatus, amount, totalAmount, date, time, description } = req.body;
+    const resolvedFromName = fromName !== undefined ? fromName : forFromName;
 
     const entry = await ForSelf.findOne({ _id: req.params.id, userId: req.user._id });
     if (!entry) {
@@ -240,7 +258,11 @@ const updateForSelfEntry = async (req, res) => {
     }
 
     // Normal non-split entry update
-    if (forFromName !== undefined) entry.forFromName = forFromName.trim() || "Myself (You)";
+    if (resolvedFromName !== undefined) {
+      const nameVal = resolvedFromName.trim() || "Myself (You)";
+      entry.fromName = nameVal;
+      entry.forFromName = nameVal;
+    }
     if (type || status) {
       entry.type = type || status;
       entry.status = type || status;

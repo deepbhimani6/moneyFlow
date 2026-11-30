@@ -35,6 +35,7 @@ const handleAutoSettledEntryDelete = async (entry) => {
     // Legacy auto-settled entry without settlementGroupId
     const memberConditions = [];
     if (entry.memberId) memberConditions.push({ memberId: entry.memberId });
+    if (entry.fromName) memberConditions.push({ fromName: entry.fromName });
     if (entry.forFromName) memberConditions.push({ forFromName: entry.forFromName });
 
     const memberFilter = memberConditions.length > 0 ? { $or: memberConditions } : {};
@@ -111,6 +112,7 @@ const handleAutoSettledEntryUpdate = async (oldEntry, newAmount, newMemberId = n
     // Legacy auto-settled entry
     const memberConditions = [];
     if (oldEntry.memberId) memberConditions.push({ memberId: oldEntry.memberId });
+    if (oldEntry.fromName) memberConditions.push({ fromName: oldEntry.fromName });
     if (oldEntry.forFromName) memberConditions.push({ forFromName: oldEntry.forFromName });
 
     const memberFilter = memberConditions.length > 0 ? { $or: memberConditions } : {};

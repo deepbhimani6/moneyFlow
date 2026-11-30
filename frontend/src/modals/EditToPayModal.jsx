@@ -58,7 +58,7 @@ const EditToPayModal = ({ open, onClose, entry, onEntryUpdated }) => {
 
   useEffect(() => {
     if (entry && open) {
-      setForFromName(capitalizeName(entry.forFromName || ""));
+      setForFromName(capitalizeName(entry.fromName || entry.forFromName || ""));
       setStatus(entry.type || entry.status || "Expense");
       setPaymentStatus(entry.paymentStatus || "Pending");
       setAmount(entry.amount !== undefined ? String(Math.trunc(entry.amount)) : "");
@@ -191,6 +191,7 @@ const EditToPayModal = ({ open, onClose, entry, onEntryUpdated }) => {
       setSubmitting(true);
 
       const payload = {
+        fromName: formattedForFromName,
         forFromName: formattedForFromName,
         type: status,
         status,
@@ -296,7 +297,7 @@ const EditToPayModal = ({ open, onClose, entry, onEntryUpdated }) => {
                   {splitGroupMembers.map((m) => (
                     <Chip
                       key={m._id}
-                      label={`${m.forFromName || "Participant"} (₹${formatAmount(m.amount)})`}
+                      label={`${m.fromName || m.forFromName || "Participant"} (₹${formatAmount(m.amount)})`}
                       size="small"
                       color={m._id === entry._id ? "primary" : "default"}
                       variant={m._id === entry._id ? "filled" : "outlined"}
@@ -463,7 +464,7 @@ const EditToPayModal = ({ open, onClose, entry, onEntryUpdated }) => {
                   <Box sx={{ display: "flex", flexDirection: "column", gap: 1, maxHeight: 220, overflowY: "auto", pr: 0.5 }}>
                     {splitGroupMembers.map((m) => {
                       const isMe = Boolean(m.isMine);
-                      const name = m.forFromName || (isMe ? "Myself (You)" : "Participant");
+                      const name = m.fromName || m.forFromName || (isMe ? "Myself (You)" : "Participant");
                       return (
                         <Box
                           key={m._id}

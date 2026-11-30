@@ -105,6 +105,7 @@ const getEntries = async (req, res) => {
         if (/myself/i.test(name)) {
           return {
             $or: [
+              { fromName: { $regex: /myself/i } },
               { forFromName: { $regex: /myself/i } },
               { isMine: true },
             ],
@@ -112,7 +113,9 @@ const getEntries = async (req, res) => {
         }
         return {
           $or: [
+            { fromName: { $regex: name, $options: 'i' } },
             { forFromName: { $regex: name, $options: 'i' } },
+            { forName: { $regex: name, $options: 'i' } },
             { description: { $regex: name, $options: 'i' } },
           ],
         };
@@ -130,7 +133,9 @@ const getEntries = async (req, res) => {
     if (search && search.trim()) {
       andConditions.push({
         $or: [
+          { fromName: { $regex: search.trim(), $options: 'i' } },
           { forFromName: { $regex: search.trim(), $options: 'i' } },
+          { forName: { $regex: search.trim(), $options: 'i' } },
           { description: { $regex: search.trim(), $options: 'i' } },
         ]
       });
@@ -154,10 +159,13 @@ const getEntries = async (req, res) => {
 
     const entries = await Entry.find(query).sort({ date: -1, time: -1, createdAt: -1 });
     const formatted = entries.map((e) => {
-      const obj = e.toObject ? e.toObject() : { ...e };
+      const obj = e.toObject ? e.toObject({ virtuals: true }) : { ...e };
       const isCreator = !obj.creatorUserId || String(obj.creatorUserId) === String(req.user._id);
       return {
         ...obj,
+        fromName: obj.fromName || obj.forFromName,
+        forName: obj.forName || req.user.fullName || 'You',
+        forFromName: obj.fromName || obj.forFromName,
         canEdit: isCreator,
         canDelete: isCreator,
         isCreator,
@@ -201,6 +209,8 @@ const createEntry = async (req, res) => {
 
       const singleEntry = new Entry({
         userId: req.user._id,
+        fromName: singleName,
+        forName: req.user.fullName || 'You',
         forFromName: singleName,
         memberId: resolvedMemberId,
         type: entryType,
@@ -254,6 +264,8 @@ const createEntry = async (req, res) => {
 
         const recipientToPay = new ToPay({
           userId: resolvedMemberId,
+          fromName: creatorDisplayName,
+          forName: singleName,
           forFromName: creatorDisplayName,
           memberId: req.user._id,
           type: entryType,
@@ -345,6 +357,8 @@ const createEntry = async (req, res) => {
 
       const memberEntry = new Entry({
         userId: req.user._id,
+        fromName: memberName,
+        forName: req.user.fullName || 'You',
         forFromName: memberName,
         memberId: resolvedMemberId,
         type: "Split",
@@ -381,6 +395,8 @@ const createEntry = async (req, res) => {
 
         const recipientToPay = new ToPay({
           userId: resolvedMemberId,
+          fromName: creatorDisplayName,
+          forName: memberName,
           forFromName: creatorDisplayName,
           memberId: req.user._id,
           type: "Split",
@@ -457,6 +473,7 @@ const createEntry = async (req, res) => {
 
       await ForSelf.create({
         userId: req.user._id,
+        fromName: "Myself (You)",
         type: "Expense",
         amount: myAmount,
         date: entryDate,
@@ -499,7 +516,8 @@ const getSplitGroupEntries = async (req, res) => {
 // @route   PUT /api/entries/:id
 const updateEntry = async (req, res) => {
   try {
-    const { forFromName, memberId, status, type, paymentStatus, amount, totalAmount, date, time, description } = req.body;
+    const { fromName, forName, forFromName, memberId, status, type, paymentStatus, amount, totalAmount, date, time, description } = req.body;
+    const targetFromName = fromName || forFromName;
     const entry = await Entry.findOne({ _id: req.params.id, userId: req.user._id });
 
     if (!entry) {
@@ -523,10 +541,10 @@ const updateEntry = async (req, res) => {
     const wasAutoSettled = Boolean(entry.isAutoSettled);
     let groupUnsettled = false;
     let targetMemberId = memberId;
-    if (!targetMemberId && forFromName && forFromName !== entry.forFromName) {
-      const isMine = /myself/i.test(forFromName) || /you\s*\(myself\)/i.test(forFromName);
+    if (!targetMemberId && targetFromName && targetFromName !== (entry.fromName || entry.forFromName)) {
+      const isMine = /myself/i.test(targetFromName) || /you\s*\(myself\)/i.test(targetFromName);
       if (!isMine) {
-        targetMemberId = await resolveOrCreateMember(forFromName, req.user);
+        targetMemberId = await resolveOrCreateMember(targetFromName, req.user);
       }
     }
     if (wasAutoSettled && (amount !== undefined || targetMemberId !== undefined)) {
@@ -705,15 +723,19 @@ const updateEntry = async (req, res) => {
     }
 
     // NON-SPLIT (SINGLE) ENTRY:
-    if (forFromName) {
-      entry.forFromName = forFromName;
-      const isMine = /myself/i.test(forFromName) || /you\s*\(myself\)/i.test(forFromName);
+    if (targetFromName) {
+      entry.fromName = targetFromName;
+      entry.forFromName = targetFromName;
+      const isMine = /myself/i.test(targetFromName) || /you\s*\(myself\)/i.test(targetFromName);
       if (!isMine) {
-        const resolvedId = targetMemberId || (await resolveOrCreateMember(forFromName, req.user));
+        const resolvedId = targetMemberId || (await resolveOrCreateMember(targetFromName, req.user));
         if (resolvedId) entry.memberId = resolvedId;
       } else {
         entry.memberId = null;
       }
+    }
+    if (forName) {
+      entry.forName = forName;
     }
     if (entryType) {
       entry.type = entryType;
@@ -740,6 +762,7 @@ const updateEntry = async (req, res) => {
       if (date) reciprocalUpdate.date = date;
       if (time) reciprocalUpdate.time = time;
       if (description !== undefined) reciprocalUpdate.description = entry.description;
+      if (targetFromName) reciprocalUpdate.forName = targetFromName;
       if (entryPaymentStatus) {
         const reciprocalStatus = entryPaymentStatus === "Received" ? "Paid" : "Pending";
         reciprocalUpdate.paymentStatus = reciprocalStatus;

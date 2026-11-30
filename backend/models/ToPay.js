@@ -9,10 +9,15 @@ const toPaySchema = new mongoose.Schema(
       index: true,
       default: null,
     },
-    forFromName: {
+    fromName: {
       type: String,
-      required: [true, "Member name is required"],
+      required: [true, "From name is required"],
       trim: true,
+    },
+    forName: {
+      type: String,
+      trim: true,
+      default: "",
     },
     memberId: {
       type: mongoose.Schema.Types.ObjectId,
@@ -87,12 +92,21 @@ const toPaySchema = new mongoose.Schema(
       index: true,
     },
   },
-  { timestamps: true }
+  { timestamps: true, toJSON: { virtuals: true }, toObject: { virtuals: true } }
 );
 
+toPaySchema.virtual("forFromName").get(function () {
+  return this.fromName;
+}).set(function (v) {
+  this.fromName = v;
+});
+
 toPaySchema.pre("save", function () {
-  if (this.isModified("forFromName") && this.forFromName) {
-    this.forFromName = capitalizeName(this.forFromName);
+  if (this.isModified("fromName") && this.fromName) {
+    this.fromName = capitalizeName(this.fromName);
+  }
+  if (this.isModified("forName") && this.forName) {
+    this.forName = capitalizeName(this.forName);
   }
 });
 

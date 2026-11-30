@@ -282,7 +282,7 @@ const getMembers = async (req, res) => {
 
         const isMatch = (e) => {
           if (e.memberId && String(e.memberId) === mIdStr) return true;
-          const fn = (e.forFromName || '').toLowerCase().trim();
+          const fn = (e.fromName || e.forFromName || '').toLowerCase().trim();
           return (mOrigName && fn === mOrigName) || (mCustName && fn === mCustName);
         };
 
@@ -646,14 +646,17 @@ const buildMemberEntryNameConditions = (member, customName) => {
     { memberId: member._id.toString() },
   ];
   if (escapedName) {
+    conditions.push({ fromName: { $regex: new RegExp(`^\\s*${escapedName}\\s*$`, 'i') } });
     conditions.push({ forFromName: { $regex: new RegExp(`^\\s*${escapedName}\\s*$`, 'i') } });
   }
   if (customName) {
     const escapedCustom = customName.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&');
+    conditions.push({ fromName: { $regex: new RegExp(`^\\s*${escapedCustom}\\s*$`, 'i') } });
     conditions.push({ forFromName: { $regex: new RegExp(`^\\s*${escapedCustom}\\s*$`, 'i') } });
   }
   if (member.username) {
     const escapedUsername = member.username.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&');
+    conditions.push({ fromName: { $regex: new RegExp(`^\\s*${escapedUsername}\\s*$`, 'i') } });
     conditions.push({ forFromName: { $regex: new RegExp(`^\\s*${escapedUsername}\\s*$`, 'i') } });
   }
   return conditions;
@@ -758,7 +761,10 @@ const autoSettleMemberEntriesIfBalanced = async (reqUserId, currentUser, member)
       await ToPay.updateMany(
         {
           userId: memberDoc._id,
-          forFromName: { $regex: new RegExp(`^\\s*${escapedName}\\s*$`, 'i') },
+          $or: [
+            { fromName: { $regex: new RegExp(`^\\s*${escapedName}\\s*$`, 'i') } },
+            { forFromName: { $regex: new RegExp(`^\\s*${escapedName}\\s*$`, 'i') } },
+          ],
           paymentStatus: 'Pending',
         },
         { $set: { paymentStatus: 'Paid', status: 'Paid', isAutoSettled: true, settlementGroupId } }
@@ -782,7 +788,10 @@ const autoSettleMemberEntriesIfBalanced = async (reqUserId, currentUser, member)
       await Entry.updateMany(
         {
           userId: memberDoc._id,
-          forFromName: { $regex: new RegExp(`^\\s*${escapedName}\\s*$`, 'i') },
+          $or: [
+            { fromName: { $regex: new RegExp(`^\\s*${escapedName}\\s*$`, 'i') } },
+            { forFromName: { $regex: new RegExp(`^\\s*${escapedName}\\s*$`, 'i') } },
+          ],
           paymentStatus: 'Pending',
         },
         { $set: { paymentStatus: 'Received', status: 'Received', isAutoSettled: true, settlementGroupId } }
@@ -932,7 +941,7 @@ const getBulkMembersEntriesSummary = async (req, res) => {
 
       const isMatch = (e) => {
         if (e.memberId && String(e.memberId) === mIdStr) return true;
-        const fn = (e.forFromName || '').toLowerCase().trim();
+        const fn = (e.fromName || e.forFromName || '').toLowerCase().trim();
         return (mOrigName && fn === mOrigName) || (mCustName && fn === mCustName) || (mUser && fn === mUser);
       };
 
@@ -1379,7 +1388,7 @@ const getMemberEntriesDetail = async (req, res) => {
 
     const isMatch = (e) => {
       if (e.memberId && String(e.memberId) === mIdStr) return true;
-      const fn = (e.forFromName || '').toLowerCase().trim();
+      const fn = (e.fromName || e.forFromName || '').toLowerCase().trim();
       return (mOrigName && fn === mOrigName) || (mCustName && fn === mCustName);
     };
 
@@ -1450,7 +1459,9 @@ const getMemberEntriesDetail = async (req, res) => {
         isMine,
         canEdit: isMine,
         isAutoSettled: Boolean(e.isAutoSettled),
-        forFromName: e.forFromName,
+        fromName: e.fromName || e.forFromName,
+        forName: e.forName || (isMine ? (currentUser?.fullName || 'You') : displayName),
+        forFromName: e.fromName || e.forFromName,
         description: e.description || '',
         createdAt: e.createdAt,
       };
@@ -1476,7 +1487,9 @@ const getMemberEntriesDetail = async (req, res) => {
         isMine,
         canEdit: isMine,
         isAutoSettled: Boolean(p.isAutoSettled),
-        forFromName: p.forFromName,
+        fromName: p.fromName || p.forFromName,
+        forName: p.forName || (isMine ? (currentUser?.fullName || 'You') : displayName),
+        forFromName: p.fromName || p.forFromName,
         description: p.description || '',
         createdAt: p.createdAt,
       };

@@ -8,7 +8,7 @@ const forSelfSchema = new mongoose.Schema(
       index: true,
       default: null,
     },
-    forFromName: {
+    fromName: {
       type: String,
       trim: true,
       default: "Myself (You)",
@@ -75,7 +75,13 @@ const forSelfSchema = new mongoose.Schema(
       default: null,
     },
   },
-  { timestamps: true }
+  { timestamps: true, toJSON: { virtuals: true }, toObject: { virtuals: true } }
 );
+
+forSelfSchema.virtual("forFromName").get(function () {
+  return this.fromName;
+}).set(function (v) {
+  this.fromName = v;
+});
 
 module.exports = mongoose.model("ForSelf", forSelfSchema, "for-self");

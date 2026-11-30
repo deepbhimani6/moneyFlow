@@ -42,7 +42,7 @@ const FilterToPayModal = ({ open, onClose, currentFilters, onApplyFilters, onRes
 
       setFilters(currentFilters || {});
       setSelectedMember(currentFilters?.selectedMember || null);
-      setInputValue(currentFilters?.name || currentFilters?.forFromName || "");
+      setInputValue(currentFilters?.fromName || currentFilters?.name || currentFilters?.forFromName || "");
     }
   }, [open, currentFilters]);
 
@@ -68,6 +68,7 @@ const FilterToPayModal = ({ open, onClose, currentFilters, onApplyFilters, onRes
       ...filters,
       selectedMember,
       name: nameVal,
+      fromName: nameVal,
       forFromName: nameVal,
       names: nameVal,
       description: (filters.description || "").trim(),
@@ -83,6 +84,7 @@ const FilterToPayModal = ({ open, onClose, currentFilters, onApplyFilters, onRes
       description: "",
       selectedMember: null,
       name: "",
+      fromName: "",
       forFromName: "",
       names: "",
       startDate: "",
