@@ -6,15 +6,12 @@ const Notification = require("../models/Notification");
 const crypto = require("crypto");
 const { capitalizeName, normalizeDateToISO, normalizeTimeTo24h, compareEntriesLatestFirst } = require("../utils/formatters");
 const { sendEntryNotificationEmail } = require("../utils/email");
-const {
-  handleAutoSettledEntryDelete,
-  handleAutoSettledEntryUpdate,
-} = require("../utils/settlementHelper");
+const { handleAutoSettledEntryDelete, handleAutoSettledEntryUpdate } = require("../utils/settlementHelper");
 
 // Helper to resolve or auto-create a Member when a new participant name is used
 const resolveOrCreateMember = async (item, user) => {
   if (!item) return null;
-  const rawName = typeof item === "object" ? (item.fullName || item.name || "") : String(item).trim();
+  const rawName = typeof item === "object" ? item.fullName || item.name || "" : String(item).trim();
   const memberName = capitalizeName(rawName);
   const existingMemberId = typeof item === "object" ? item.memberId || item._id : null;
 
@@ -37,10 +34,7 @@ const resolveOrCreateMember = async (item, user) => {
   const escaped = memberName.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, "\\$&");
   let member = await Member.findOne({
     fullName: { $regex: new RegExp(`^${escaped}$`, "i") },
-    $or: [
-      { createdBy: user?._id },
-      { _id: { $in: user?.members || [] } },
-    ],
+    $or: [{ createdBy: user?._id }, { _id: { $in: user?.members || [] } }],
   });
 
   if (!member) {
@@ -80,48 +74,40 @@ const getToPayEntries = async (req, res) => {
     const andConditions = [];
 
     const targetType = type || (["Add Balance", "Expense", "Loan", "Split"].includes(status) ? status : null);
-    if (targetType && targetType !== 'All') {
+    if (targetType && targetType !== "All") {
       andConditions.push({
-        $or: [{ type: targetType }, { status: targetType }]
+        $or: [{ type: targetType }, { status: targetType }],
       });
     }
 
     const filterStatus = paymentStatus || (["Paid", "Pending"].includes(status) && !["Add Balance", "Expense", "Loan", "Split"].includes(status) ? status : null);
-    if (filterStatus && filterStatus !== 'All') {
+    if (filterStatus && filterStatus !== "All") {
       andConditions.push({
-        $or: [{ paymentStatus: filterStatus }, { status: filterStatus }]
+        $or: [{ paymentStatus: filterStatus }, { status: filterStatus }],
       });
     }
 
     // Filter by member / person name
-    const rawNames = fromName || forFromName || name || personName || names || selectedNames || req.query['names[]'];
+    const rawNames = fromName || forFromName || name || personName || names || selectedNames || req.query["names[]"];
     let participantList = [];
     if (Array.isArray(rawNames)) {
       participantList = rawNames.filter(Boolean);
-    } else if (typeof rawNames === 'string' && rawNames.trim()) {
-      participantList = rawNames.split(',').map((s) => s.trim()).filter(Boolean);
+    } else if (typeof rawNames === "string" && rawNames.trim()) {
+      participantList = rawNames
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
     }
 
     if (participantList.length > 0) {
       const nameOrConditions = participantList.map((name) => {
         if (/myself/i.test(name)) {
           return {
-            $or: [
-              { fromName: { $regex: /myself/i } },
-              { forFromName: { $regex: /myself/i } },
-              { isMine: true },
-            ],
+            $or: [{ fromName: { $regex: /myself/i } }, { forFromName: { $regex: /myself/i } }, { isMine: true }],
           };
         }
         return {
-          $or: [
-            { toPay: { $regex: name, $options: 'i' } },
-            { EntryCreator: { $regex: name, $options: 'i' } },
-            { fromName: { $regex: name, $options: 'i' } },
-            { forFromName: { $regex: name, $options: 'i' } },
-            { forName: { $regex: name, $options: 'i' } },
-            { description: { $regex: name, $options: 'i' } },
-          ],
+          $or: [{ toPay: { $regex: name, $options: "i" } }, { entryCreator: { $regex: name, $options: "i" } }, { fromName: { $regex: name, $options: "i" } }, { forFromName: { $regex: name, $options: "i" } }, { forName: { $regex: name, $options: "i" } }, { description: { $regex: name, $options: "i" } }],
         };
       });
       andConditions.push({ $or: nameOrConditions });
@@ -130,20 +116,13 @@ const getToPayEntries = async (req, res) => {
     // Filter by description
     if (description && description.trim()) {
       andConditions.push({
-        description: { $regex: description.trim(), $options: 'i' },
+        description: { $regex: description.trim(), $options: "i" },
       });
     }
 
     if (search && search.trim()) {
       andConditions.push({
-        $or: [
-          { toPay: { $regex: search.trim(), $options: 'i' } },
-          { EntryCreator: { $regex: search.trim(), $options: 'i' } },
-          { fromName: { $regex: search.trim(), $options: 'i' } },
-          { forFromName: { $regex: search.trim(), $options: 'i' } },
-          { forName: { $regex: search.trim(), $options: 'i' } },
-          { description: { $regex: search.trim(), $options: 'i' } },
-        ]
+        $or: [{ toPay: { $regex: search.trim(), $options: "i" } }, { entryCreator: { $regex: search.trim(), $options: "i" } }, { fromName: { $regex: search.trim(), $options: "i" } }, { forFromName: { $regex: search.trim(), $options: "i" } }, { forName: { $regex: search.trim(), $options: "i" } }, { description: { $regex: search.trim(), $options: "i" } }],
       });
     }
 
@@ -164,24 +143,26 @@ const getToPayEntries = async (req, res) => {
     }
 
     const entries = await ToPay.find(query).sort({ date: -1, time: -1, createdAt: -1 });
-    const formatted = entries.map((e) => {
-      const obj = e.toObject ? e.toObject({ virtuals: true }) : { ...e };
-      const isCreator = !obj.creatorUserId || String(obj.creatorUserId) === String(req.user._id);
-      const entryCreatorName = obj.EntryCreator || (isCreator ? (req.user.fullName || 'You') : 'Participant');
-      const whoToPay = obj.toPay || obj.forName || obj.forFromName || '';
-      const displayFromName = obj.fromName || obj.EntryCreator || obj.forFromName || '';
-      return {
-        ...obj,
-        EntryCreator: entryCreatorName,
-        toPay: whoToPay,
-        fromName: displayFromName,
-        forName: whoToPay,
-        forFromName: displayFromName || whoToPay,
-        canEdit: isCreator,
-        canDelete: isCreator,
-        isCreator,
-      };
-    }).sort(compareEntriesLatestFirst);
+    const formatted = entries
+      .map((e) => {
+        const obj = e.toObject ? e.toObject({ virtuals: true }) : { ...e };
+        const isCreator = !obj.creatorUserId || String(obj.creatorUserId) === String(req.user._id);
+        const entryCreatorName = obj.entryCreator || (isCreator ? req.user.fullName || "You" : "Participant");
+        const whoToPay = obj.toPay || obj.forName || obj.forFromName || "";
+        const displayFromName = obj.fromName || obj.entryCreator || obj.forFromName || "";
+        return {
+          ...obj,
+          entryCreator: entryCreatorName,
+          toPay: whoToPay,
+          fromName: displayFromName,
+          forName: whoToPay,
+          forFromName: displayFromName || whoToPay,
+          canEdit: isCreator,
+          canDelete: isCreator,
+          isCreator,
+        };
+      })
+      .sort(compareEntriesLatestFirst);
     res.json({ success: true, count: formatted.length, data: formatted });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
@@ -213,17 +194,17 @@ const createToPayEntry = async (req, res) => {
 
     // Single person entry (not split)
     if (nameList.length === 1 && !includeMine) {
-      const singleName = typeof nameList[0] === "object" ? (nameList[0].name || nameList[0].fullName) : nameList[0];
+      const singleName = typeof nameList[0] === "object" ? nameList[0].name || nameList[0].fullName : nameList[0];
       const resolvedMemberId = await resolveOrCreateMember(nameList[0], req.user);
       const isOtherRegisteredMember = resolvedMemberId && String(resolvedMemberId) !== String(req.user._id);
       const linkGroupId = isOtherRegisteredMember ? `sync_${crypto.randomBytes(6).toString("hex")}` : null;
 
       const singleEntry = new ToPay({
         userId: req.user._id,
-        EntryCreator: req.user.fullName || 'You',
+        entryCreator: req.user.fullName || "You",
         toPay: singleName,
         fromName: singleName,
-        forName: req.user.fullName || 'You',
+        forName: req.user.fullName || "You",
         forFromName: singleName,
         memberId: resolvedMemberId,
         type: entryType,
@@ -232,7 +213,7 @@ const createToPayEntry = async (req, res) => {
         amount: parsedAmount,
         date: entryDate,
         time: entryTime,
-        description: description ? description.trim() : '',
+        description: description ? description.trim() : "",
         isSplit: false,
         splitGroupId: linkGroupId,
         creatorUserId: req.user._id,
@@ -240,8 +221,8 @@ const createToPayEntry = async (req, res) => {
 
       await singleEntry.save();
 
-      const creatorName = req.user.fullName || 'You';
-      const cleanDescription = description && description.trim() ? description.trim() : 'No description provided';
+      const creatorName = req.user.fullName || "You";
+      const cleanDescription = description && description.trim() ? description.trim() : "No description provided";
 
       // 1. In-app notification for the creator
       await Notification.create({
@@ -256,7 +237,7 @@ const createToPayEntry = async (req, res) => {
         date: entryDate,
         time: entryTime,
         splitGroupId: linkGroupId,
-      }).catch((e) => console.error('[Notification Error]:', e.message));
+      }).catch((e) => console.error("[Notification Error]:", e.message));
 
       // 2. Reciprocal entry and notifications for the recipient member in To Receive
       if (isOtherRegisteredMember) {
@@ -265,9 +246,7 @@ const createToPayEntry = async (req, res) => {
         const recipientMember = await Member.findById(resolvedMemberId).catch(() => null);
         let creatorDisplayName = req.user.fullName;
         if (recipientMember && recipientMember.memberCustomNames) {
-          const customName = typeof recipientMember.memberCustomNames.get === 'function'
-            ? recipientMember.memberCustomNames.get(String(req.user._id))
-            : recipientMember.memberCustomNames[String(req.user._id)];
+          const customName = typeof recipientMember.memberCustomNames.get === "function" ? recipientMember.memberCustomNames.get(String(req.user._id)) : recipientMember.memberCustomNames[String(req.user._id)];
           if (customName) {
             creatorDisplayName = customName;
           }
@@ -277,7 +256,7 @@ const createToPayEntry = async (req, res) => {
 
         const recipientEntry = new Entry({
           userId: resolvedMemberId,
-          EntryCreator: creatorDisplayName,
+          entryCreator: creatorDisplayName,
           fromReceive: singleName,
           fromName: creatorDisplayName,
           forName: singleName,
@@ -289,7 +268,7 @@ const createToPayEntry = async (req, res) => {
           amount: parsedAmount,
           date: entryDate,
           time: entryTime,
-          description: description ? description.trim() : '',
+          description: description ? description.trim() : "",
           isSplit: false,
           splitGroupId: linkGroupId,
           creatorUserId: req.user._id,
@@ -301,29 +280,29 @@ const createToPayEntry = async (req, res) => {
           await Notification.create({
             userId: recipientMember._id,
             creatorUserId: req.user._id,
-            creatorName: req.user.fullName || 'A member',
+            creatorName: req.user.fullName || "A member",
             title: `New ${entryType} Entry`,
-            message: `${req.user.fullName || 'A member'} added a ${entryType} entry of ₹${parsedAmount} involving you.`,
+            message: `${req.user.fullName || "A member"} added a ${entryType} entry of ₹${parsedAmount} involving you.`,
             entryType,
             amount: parsedAmount,
             reason: cleanDescription,
             date: entryDate,
             time: entryTime,
             splitGroupId: linkGroupId,
-          }).catch((e) => console.error('[Notification Error]:', e.message));
+          }).catch((e) => console.error("[Notification Error]:", e.message));
 
           if (recipientMember.email && !recipientMember.isUserDeleted) {
             sendEntryNotificationEmail({
               toEmail: recipientMember.email,
               recipientName: recipientMember.fullName,
-              creatorName: req.user.fullName || 'A member',
+              creatorName: req.user.fullName || "A member",
               entryType,
               amount: parsedAmount,
               reason: cleanDescription,
               date: entryDate,
               time: entryTime,
               isSplit: false,
-            }).catch((e) => console.error('[Email Notification Error]:', e.message));
+            }).catch((e) => console.error("[Email Notification Error]:", e.message));
           }
         }
       }
@@ -337,8 +316,8 @@ const createToPayEntry = async (req, res) => {
 
     // MULTI-MEMBER SPLIT LOGIC:
     const alreadyHasMine = nameList.some((item) => {
-      const name = (typeof item === 'object' ? (item.name || item.fullName) : item).toLowerCase();
-      return name.includes('myself') || name.includes('you (myself)');
+      const name = (typeof item === "object" ? item.name || item.fullName : item).toLowerCase();
+      return name.includes("myself") || name.includes("you (myself)");
     });
 
     const addSeparateMine = Boolean(includeMine) && !alreadyHasMine;
@@ -366,8 +345,8 @@ const createToPayEntry = async (req, res) => {
     const createdEntries = [];
 
     for (const item of nameList) {
-      const memberName = typeof item === "object" ? (item.name || item.fullName) : item;
-      const isThisMine = memberName.toLowerCase().includes('myself') || memberName.toLowerCase().includes('you (myself)');
+      const memberName = typeof item === "object" ? item.name || item.fullName : item;
+      const isThisMine = memberName.toLowerCase().includes("myself") || memberName.toLowerCase().includes("you (myself)");
       const resolvedMemberId = isThisMine ? null : await resolveOrCreateMember(item, req.user);
 
       let memberAmount = equalSplitAmount;
@@ -377,7 +356,7 @@ const createToPayEntry = async (req, res) => {
 
       const memberEntry = new ToPay({
         userId: req.user._id,
-        EntryCreator: req.user.fullName || 'You',
+        entryCreator: req.user.fullName || "You",
         toPay: memberName,
         fromName: memberName,
         forName: req.user.fullName || "You",
@@ -389,7 +368,7 @@ const createToPayEntry = async (req, res) => {
         amount: memberAmount,
         date: entryDate,
         time: entryTime,
-        description: description ? description.trim() : '',
+        description: description ? description.trim() : "",
         isSplit: true,
         splitGroupId,
         originalTotalAmount: totalGroupAmount,
@@ -407,9 +386,7 @@ const createToPayEntry = async (req, res) => {
         const recipientMember = await Member.findById(resolvedMemberId).catch(() => null);
         let creatorDisplayName = req.user.fullName;
         if (recipientMember && recipientMember.memberCustomNames) {
-          const customName = typeof recipientMember.memberCustomNames.get === 'function'
-            ? recipientMember.memberCustomNames.get(String(req.user._id))
-            : recipientMember.memberCustomNames[String(req.user._id)];
+          const customName = typeof recipientMember.memberCustomNames.get === "function" ? recipientMember.memberCustomNames.get(String(req.user._id)) : recipientMember.memberCustomNames[String(req.user._id)];
           if (customName) {
             creatorDisplayName = customName;
           }
@@ -417,7 +394,7 @@ const createToPayEntry = async (req, res) => {
 
         const recipientEntry = new Entry({
           userId: resolvedMemberId,
-          EntryCreator: creatorDisplayName,
+          entryCreator: creatorDisplayName,
           fromReceive: memberName,
           fromName: creatorDisplayName,
           forName: memberName,
@@ -429,7 +406,7 @@ const createToPayEntry = async (req, res) => {
           amount: memberAmount,
           date: entryDate,
           time: entryTime,
-          description: description ? description.trim() : '',
+          description: description ? description.trim() : "",
           isSplit: true,
           splitGroupId,
           originalTotalAmount: totalGroupAmount,
@@ -443,32 +420,32 @@ const createToPayEntry = async (req, res) => {
         await Notification.create({
           userId: recipientMember._id,
           creatorUserId: req.user._id,
-          creatorName: req.user.fullName || 'A member',
-          title: 'New Split Entry',
-          message: `${req.user.fullName || 'A member'} added a Split expense. Your share is ₹${memberAmount}.`,
-          entryType: 'Split',
+          creatorName: req.user.fullName || "A member",
+          title: "New Split Entry",
+          message: `${req.user.fullName || "A member"} added a Split expense. Your share is ₹${memberAmount}.`,
+          entryType: "Split",
           amount: memberAmount,
-          reason: description && description.trim() ? description.trim() : 'Split expense',
+          reason: description && description.trim() ? description.trim() : "Split expense",
           date: entryDate,
           time: entryTime,
           splitGroupId,
-        }).catch((e) => console.error('[Notification Error]:', e.message));
+        }).catch((e) => console.error("[Notification Error]:", e.message));
 
         // Email notification to the recipient member
         if (recipientMember.email && !recipientMember.isUserDeleted) {
           sendEntryNotificationEmail({
             toEmail: recipientMember.email,
             recipientName: recipientMember.fullName,
-            creatorName: req.user.fullName || 'A member',
-            entryType: 'Split Expense',
+            creatorName: req.user.fullName || "A member",
+            entryType: "Split Expense",
             amount: memberAmount,
-            reason: description && description.trim() ? description.trim() : 'Split expense',
+            reason: description && description.trim() ? description.trim() : "Split expense",
             date: entryDate,
             time: entryTime,
             isSplit: true,
             splitTotalAmount: totalGroupAmount,
             splitParticipantsCount: totalParticipants,
-          }).catch((e) => console.error('[Email Notification Error]:', e.message));
+          }).catch((e) => console.error("[Email Notification Error]:", e.message));
         }
       }
     }
@@ -477,16 +454,16 @@ const createToPayEntry = async (req, res) => {
     await Notification.create({
       userId: req.user._id,
       creatorUserId: req.user._id,
-      creatorName: req.user.fullName || 'You',
-      title: 'Split Entry Created',
+      creatorName: req.user.fullName || "You",
+      title: "Split Entry Created",
       message: `You created a Split entry of ₹${totalGroupAmount} across ${totalParticipants} participants.`,
-      entryType: 'Split',
+      entryType: "Split",
       amount: totalGroupAmount,
-      reason: description && description.trim() ? description.trim() : 'Split expense',
+      reason: description && description.trim() ? description.trim() : "Split expense",
       date: entryDate,
       time: entryTime,
       splitGroupId,
-    }).catch((e) => console.error('[Notification Error]:', e.message));
+    }).catch((e) => console.error("[Notification Error]:", e.message));
 
     if (addSeparateMine) {
       let myAmount = equalSplitAmount;
@@ -506,7 +483,7 @@ const createToPayEntry = async (req, res) => {
         amount: myAmount,
         date: entryDate,
         time: entryTime,
-        description: description ? description.trim() : '',
+        description: description ? description.trim() : "",
         isSplit: true,
         splitGroupId,
         originalTotalAmount: totalGroupAmount,
@@ -520,9 +497,7 @@ const createToPayEntry = async (req, res) => {
 
     res.status(201).json({
       success: true,
-      message: isSeparateMode
-        ? `Split across ${createdEntries.length} entries with custom amounts (Total: ₹${totalGroupAmount}).`
-        : `Split across ${createdEntries.length} entries (₹${equalSplitAmount} each).`,
+      message: isSeparateMode ? `Split across ${createdEntries.length} entries with custom amounts (Total: ₹${totalGroupAmount}).` : `Split across ${createdEntries.length} entries (₹${equalSplitAmount} each).`,
       data: createdEntries,
     });
   } catch (error) {
@@ -613,7 +588,7 @@ const updateToPayEntry = async (req, res) => {
         };
         if (date) commonUpdate.date = normalizeDateToISO(date);
         if (time) commonUpdate.time = normalizeTimeTo24h(time);
-        if (description !== undefined) commonUpdate.description = description ? description.trim() : '';
+        if (description !== undefined) commonUpdate.description = description ? description.trim() : "";
 
         // Update common fields across all linked entries
         await Entry.updateMany({ splitGroupId: entry.splitGroupId }, { $set: commonUpdate });
@@ -624,10 +599,7 @@ const updateToPayEntry = async (req, res) => {
         for (const sp of splits) {
           const itemAmount = Math.trunc(Number(sp.amount) || 0);
           if (sp.isMine) {
-            await ForSelf.updateMany(
-              { splitGroupId: entry.splitGroupId, userId: req.user._id },
-              { $set: { amount: itemAmount } }
-            );
+            await ForSelf.updateMany({ splitGroupId: entry.splitGroupId, userId: req.user._id }, { $set: { amount: itemAmount } });
           } else {
             // Update creator's entry
             if (sp._id) {
@@ -635,10 +607,7 @@ const updateToPayEntry = async (req, res) => {
             }
             // Update reciprocal entry in recipient's Entry
             if (sp.memberId) {
-              await Entry.updateMany(
-                { splitGroupId: entry.splitGroupId, userId: sp.memberId },
-                { $set: { amount: itemAmount } }
-              );
+              await Entry.updateMany({ splitGroupId: entry.splitGroupId, userId: sp.memberId }, { $set: { amount: itemAmount } });
             }
           }
         }
@@ -650,10 +619,7 @@ const updateToPayEntry = async (req, res) => {
 
           // Sync status to recipient's Entry in To Receive
           const reciprocalStatus = nextPaymentStatus === "Paid" ? "Received" : "Pending";
-          await Entry.updateMany(
-            { splitGroupId: entry.splitGroupId, userId: { $ne: req.user._id } },
-            { $set: { paymentStatus: reciprocalStatus, status: reciprocalStatus } }
-          );
+          await Entry.updateMany({ splitGroupId: entry.splitGroupId, userId: { $ne: req.user._id } }, { $set: { paymentStatus: reciprocalStatus, status: reciprocalStatus } });
 
           // Notify recipient members
           const recipients = await Entry.find({ splitGroupId: entry.splitGroupId, userId: { $ne: req.user._id } });
@@ -661,16 +627,16 @@ const updateToPayEntry = async (req, res) => {
             await Notification.create({
               userId: recip.userId,
               creatorUserId: req.user._id,
-              creatorName: req.user.fullName || 'Creator',
+              creatorName: req.user.fullName || "Creator",
               title: reciprocalStatus === "Received" ? "Payment Paid" : "Payment Status Updated",
-              message: `${req.user.fullName || 'Creator'} marked the payment of ₹${recip.amount} as ${reciprocalStatus === "Received" ? "Paid" : "Pending"}.`,
+              message: `${req.user.fullName || "Creator"} marked the payment of ₹${recip.amount} as ${reciprocalStatus === "Received" ? "Paid" : "Pending"}.`,
               entryType: "Split",
               amount: recip.amount,
               reason: recip.description || "Split status update",
               date: recip.date,
               time: recip.time,
               splitGroupId: entry.splitGroupId,
-            }).catch((e) => console.error('[Notification Error]:', e.message));
+            }).catch((e) => console.error("[Notification Error]:", e.message));
           }
         }
 
@@ -687,10 +653,10 @@ const updateToPayEntry = async (req, res) => {
       const creatorToPay = await ToPay.find({ splitGroupId: entry.splitGroupId, userId: req.user._id });
       const creatorEntries = await Entry.find({ splitGroupId: entry.splitGroupId, userId: req.user._id });
       const creatorForSelf = await ForSelf.find({ splitGroupId: entry.splitGroupId, userId: req.user._id });
-      const groupCount = (creatorToPay.length + creatorEntries.length + creatorForSelf.length) || 1;
+      const groupCount = creatorToPay.length + creatorEntries.length + creatorForSelf.length || 1;
 
       let perPersonAmount = entry.amount;
-      let calculatedTotal = entry.originalTotalAmount || (entry.amount * groupCount);
+      let calculatedTotal = entry.originalTotalAmount || entry.amount * groupCount;
 
       if (totalAmount !== undefined && totalAmount !== null && Number(totalAmount) > 0) {
         calculatedTotal = Math.trunc(Number(totalAmount));
@@ -707,7 +673,7 @@ const updateToPayEntry = async (req, res) => {
 
       if (date) updateData.date = normalizeDateToISO(date);
       if (time) updateData.time = normalizeTimeTo24h(time);
-      if (description !== undefined) updateData.description = description ? description.trim() : '';
+      if (description !== undefined) updateData.description = description ? description.trim() : "";
 
       // Update group fields across all split members in Entry, ToPay, and ForSelf
       await Entry.updateMany({ splitGroupId: entry.splitGroupId }, { $set: updateData });
@@ -721,10 +687,7 @@ const updateToPayEntry = async (req, res) => {
         await entry.save();
 
         const reciprocalStatus = nextPaymentStatus === "Paid" ? "Received" : "Pending";
-        await Entry.updateMany(
-          { splitGroupId: entry.splitGroupId, userId: { $ne: req.user._id } },
-          { $set: { paymentStatus: reciprocalStatus, status: reciprocalStatus } }
-        );
+        await Entry.updateMany({ splitGroupId: entry.splitGroupId, userId: { $ne: req.user._id } }, { $set: { paymentStatus: reciprocalStatus, status: reciprocalStatus } });
 
         // Notify recipient members
         const recipients = await Entry.find({ splitGroupId: entry.splitGroupId, userId: { $ne: req.user._id } });
@@ -732,16 +695,16 @@ const updateToPayEntry = async (req, res) => {
           await Notification.create({
             userId: recip.userId,
             creatorUserId: req.user._id,
-            creatorName: req.user.fullName || 'Creator',
+            creatorName: req.user.fullName || "Creator",
             title: reciprocalStatus === "Received" ? "Payment Paid" : "Payment Status Updated",
-            message: `${req.user.fullName || 'Creator'} marked the payment of ₹${recip.amount} as ${reciprocalStatus === "Received" ? "Paid" : "Pending"}.`,
+            message: `${req.user.fullName || "Creator"} marked the payment of ₹${recip.amount} as ${reciprocalStatus === "Received" ? "Paid" : "Pending"}.`,
             entryType: "Split",
             amount: recip.amount,
             reason: recip.description || "Split status update",
             date: recip.date,
             time: recip.time,
             splitGroupId: entry.splitGroupId,
-          }).catch((e) => console.error('[Notification Error]:', e.message));
+          }).catch((e) => console.error("[Notification Error]:", e.message));
         }
       }
 
@@ -761,7 +724,7 @@ const updateToPayEntry = async (req, res) => {
       entry.forFromName = targetFromName;
       const isMine = /myself/i.test(targetFromName) || /you\s*\(myself\)/i.test(targetFromName);
       entry.isMine = isMine;
-      entry.memberId = isMine ? null : (targetMemberId || (await resolveOrCreateMember(targetFromName, req.user)));
+      entry.memberId = isMine ? null : targetMemberId || (await resolveOrCreateMember(targetFromName, req.user));
     }
     if (forName) {
       entry.forName = forName;
@@ -783,7 +746,7 @@ const updateToPayEntry = async (req, res) => {
 
     if (date) entry.date = normalizeDateToISO(date);
     if (time) entry.time = normalizeTimeTo24h(time);
-    if (description !== undefined) entry.description = description ? description.trim() : '';
+    if (description !== undefined) entry.description = description ? description.trim() : "";
 
     await entry.save();
 
@@ -805,10 +768,7 @@ const updateToPayEntry = async (req, res) => {
         reciprocalUpdate.status = reciprocalStatus;
       }
 
-      await Entry.updateMany(
-        { splitGroupId: entry.splitGroupId, userId: { $ne: req.user._id } },
-        { $set: reciprocalUpdate }
-      );
+      await Entry.updateMany({ splitGroupId: entry.splitGroupId, userId: { $ne: req.user._id } }, { $set: reciprocalUpdate });
 
       if (nextPaymentStatus) {
         const reciprocalStatus = nextPaymentStatus === "Paid" ? "Received" : "Pending";
@@ -817,16 +777,16 @@ const updateToPayEntry = async (req, res) => {
           await Notification.create({
             userId: recip.userId,
             creatorUserId: req.user._id,
-            creatorName: req.user.fullName || 'Creator',
+            creatorName: req.user.fullName || "Creator",
             title: reciprocalStatus === "Received" ? "Payment Paid" : "Payment Status Updated",
-            message: `${req.user.fullName || 'Creator'} marked the payment of ₹${entry.amount} as ${reciprocalStatus === "Received" ? "Paid" : "Pending"}.`,
+            message: `${req.user.fullName || "Creator"} marked the payment of ₹${entry.amount} as ${reciprocalStatus === "Received" ? "Paid" : "Pending"}.`,
             entryType: entry.type,
             amount: entry.amount,
             reason: entry.description || "Status update",
             date: entry.date,
             time: entry.time,
             splitGroupId: entry.splitGroupId,
-          }).catch((e) => console.error('[Notification Error]:', e.message));
+          }).catch((e) => console.error("[Notification Error]:", e.message));
         }
       }
     }
@@ -869,15 +829,15 @@ const deleteToPayEntry = async (req, res) => {
         await Notification.create({
           userId: recip.userId,
           creatorUserId: req.user._id,
-          creatorName: req.user.fullName || 'A member',
+          creatorName: req.user.fullName || "A member",
           title: "Entry Deleted",
-          message: `${req.user.fullName || 'A member'} deleted the ${entry.type || 'entry'} of ₹${recip.amount}.`,
+          message: `${req.user.fullName || "A member"} deleted the ${entry.type || "entry"} of ₹${recip.amount}.`,
           entryType: entry.type,
           amount: recip.amount,
           reason: "Deleted by creator",
           date: entry.date,
           time: entry.time,
-        }).catch((e) => console.error('[Notification Error]:', e.message));
+        }).catch((e) => console.error("[Notification Error]:", e.message));
       }
 
       // Cascade delete across all linked entries in Entry, ToPay, and ForSelf
@@ -947,19 +907,13 @@ const bulkUpdateStatus = async (req, res) => {
     }
 
     const validIds = finalValidEntries.map((e) => e._id);
-    await ToPay.updateMany(
-      { _id: { $in: validIds } },
-      { $set: { paymentStatus: status, status: status } }
-    );
+    await ToPay.updateMany({ _id: { $in: validIds } }, { $set: { paymentStatus: status, status: status } });
 
     // Handle reciprocal entries in Entry for entries with splitGroupId
     const splitGroupIds = validEntries.filter((e) => e.splitGroupId).map((e) => e.splitGroupId);
     if (splitGroupIds.length > 0) {
       const reciprocalStatus = status === "Paid" ? "Received" : "Pending";
-      await Entry.updateMany(
-        { splitGroupId: { $in: splitGroupIds }, userId: { $ne: req.user._id } },
-        { $set: { paymentStatus: reciprocalStatus, status: reciprocalStatus } }
-      );
+      await Entry.updateMany({ splitGroupId: { $in: splitGroupIds }, userId: { $ne: req.user._id } }, { $set: { paymentStatus: reciprocalStatus, status: reciprocalStatus } });
 
       // Notify recipients
       const recipients = await Entry.find({ splitGroupId: { $in: splitGroupIds }, userId: { $ne: req.user._id } });
@@ -967,16 +921,16 @@ const bulkUpdateStatus = async (req, res) => {
         await Notification.create({
           userId: recip.userId,
           creatorUserId: req.user._id,
-          creatorName: req.user.fullName || 'Creator',
+          creatorName: req.user.fullName || "Creator",
           title: reciprocalStatus === "Received" ? "Payment Paid" : "Payment Status Updated",
-          message: `${req.user.fullName || 'Creator'} marked the payment of ₹${recip.amount} as ${reciprocalStatus === "Received" ? "Paid" : "Pending"}.`,
+          message: `${req.user.fullName || "Creator"} marked the payment of ₹${recip.amount} as ${reciprocalStatus === "Received" ? "Paid" : "Pending"}.`,
           entryType: recip.type,
           amount: recip.amount,
           reason: recip.description || "Bulk status update",
           date: recip.date,
           time: recip.time,
           splitGroupId: recip.splitGroupId,
-        }).catch((e) => console.error('[Notification Error]:', e.message));
+        }).catch((e) => console.error("[Notification Error]:", e.message));
       }
     }
 
@@ -985,10 +939,7 @@ const bulkUpdateStatus = async (req, res) => {
     if (regularEntries.length > 0 && status) {
       const reciprocalStatus = status === "Paid" ? "Received" : "Pending";
       for (const reg of regularEntries) {
-        await Entry.updateMany(
-          { userId: reg.memberId, memberId: req.user._id, amount: reg.amount, date: reg.date },
-          { $set: { paymentStatus: reciprocalStatus, status: reciprocalStatus } }
-        );
+        await Entry.updateMany({ userId: reg.memberId, memberId: req.user._id, amount: reg.amount, date: reg.date }, { $set: { paymentStatus: reciprocalStatus, status: reciprocalStatus } });
       }
     }
 
@@ -996,9 +947,7 @@ const bulkUpdateStatus = async (req, res) => {
       success: true,
       updatedCount: validEntries.length,
       skippedCount,
-      message: skippedCount > 0
-        ? `${validEntries.length} entries updated. ${skippedCount} skipped (only creators can modify).`
-        : `Updated status for ${validEntries.length} entries to ${status}.`,
+      message: skippedCount > 0 ? `${validEntries.length} entries updated. ${skippedCount} skipped (only creators can modify).` : `Updated status for ${validEntries.length} entries to ${status}.`,
     });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
@@ -1059,15 +1008,15 @@ const bulkDelete = async (req, res) => {
         await Notification.create({
           userId: recip.userId,
           creatorUserId: req.user._id,
-          creatorName: req.user.fullName || 'A member',
+          creatorName: req.user.fullName || "A member",
           title: "Entry Deleted",
-          message: `${req.user.fullName || 'A member'} deleted the ${recip.type || 'entry'} of ₹${recip.amount}.`,
+          message: `${req.user.fullName || "A member"} deleted the ${recip.type || "entry"} of ₹${recip.amount}.`,
           entryType: recip.type,
           amount: recip.amount,
           reason: "Deleted by creator",
           date: recip.date,
           time: recip.time,
-        }).catch((e) => console.error('[Notification Error]:', e.message));
+        }).catch((e) => console.error("[Notification Error]:", e.message));
       }
 
       await ToPay.deleteMany({ splitGroupId: { $in: groupIds } });
@@ -1083,9 +1032,7 @@ const bulkDelete = async (req, res) => {
       success: true,
       deletedCount: validEntries.length,
       skippedCount,
-      message: skippedCount > 0
-        ? `${validEntries.length} entries deleted. ${skippedCount} skipped (only creators can delete).`
-        : `${validEntries.length} entries deleted successfully.`,
+      message: skippedCount > 0 ? `${validEntries.length} entries deleted. ${skippedCount} skipped (only creators can delete).` : `${validEntries.length} entries deleted successfully.`,
     });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });

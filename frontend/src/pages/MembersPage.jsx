@@ -685,7 +685,6 @@ const MembersPage = () => {
                 onChange={handleSelectAll}
                 disabled={selectableMembers.length === 0}
                 size="small"
-                sx={{ p: 0.25 }}
               />
               <Typography variant="body2" sx={{ fontWeight: 600, color: "#475467" }}>
                 Select All ({selectedIds.length > 0 ? selectedIds.length : selectableMembers.length})
@@ -788,7 +787,6 @@ const MembersPage = () => {
                             checked={isSelected}
                             onChange={() => handleSelectOne(row._id)}
                             size="small"
-                            sx={{ p: 0.25 }}
                           />
                         )}
                         <Box

@@ -9,7 +9,7 @@ const toPaySchema = new mongoose.Schema(
       index: true,
       default: null,
     },
-    EntryCreator: {
+    entryCreator: {
       type: String,
       trim: true,
       default: "",
@@ -102,25 +102,28 @@ const toPaySchema = new mongoose.Schema(
       index: true,
     },
   },
-  { timestamps: true, toJSON: { virtuals: true }, toObject: { virtuals: true } }
+  { timestamps: true, toJSON: { virtuals: true }, toObject: { virtuals: true } },
 );
 
-toPaySchema.virtual("forFromName").get(function () {
-  return this.fromName || this.EntryCreator || this.toPay;
-}).set(function (v) {
-  if (!this.fromName) this.fromName = v;
-  if (!this.EntryCreator) this.EntryCreator = v;
-});
+toPaySchema
+  .virtual("forFromName")
+  .get(function () {
+    return this.fromName || this.entryCreator || this.toPay;
+  })
+  .set(function (v) {
+    if (!this.fromName) this.fromName = v;
+    if (!this.entryCreator) this.entryCreator = v;
+  });
 
 toPaySchema.pre("validate", function () {
-  if (!this.EntryCreator && this.fromName) {
-    this.EntryCreator = this.fromName;
+  if (!this.entryCreator && this.fromName) {
+    this.entryCreator = this.fromName;
   }
   if (!this.toPay && this.forName) {
     this.toPay = this.forName;
   }
-  if (!this.fromName && this.EntryCreator) {
-    this.fromName = this.EntryCreator;
+  if (!this.fromName && this.entryCreator) {
+    this.fromName = this.entryCreator;
   }
   if (!this.forName && this.toPay) {
     this.forName = this.toPay;
@@ -128,8 +131,8 @@ toPaySchema.pre("validate", function () {
 });
 
 toPaySchema.pre("save", function () {
-  if (this.isModified("EntryCreator") && this.EntryCreator) {
-    this.EntryCreator = capitalizeName(this.EntryCreator);
+  if (this.isModified("entryCreator") && this.entryCreator) {
+    this.entryCreator = capitalizeName(this.entryCreator);
   }
   if (this.isModified("toPay") && this.toPay) {
     this.toPay = capitalizeName(this.toPay);

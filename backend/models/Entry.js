@@ -9,7 +9,7 @@ const entrySchema = new mongoose.Schema(
       index: true,
       default: null,
     },
-    EntryCreator: {
+    entryCreator: {
       type: String,
       trim: true,
       default: "",
@@ -102,34 +102,37 @@ const entrySchema = new mongoose.Schema(
       index: true,
     },
   },
-  { timestamps: true, toJSON: { virtuals: true }, toObject: { virtuals: true } }
+  { timestamps: true, toJSON: { virtuals: true }, toObject: { virtuals: true } },
 );
 
-entrySchema.virtual("forFromName").get(function () {
-  return this.fromName || this.fromReceive || this.EntryCreator;
-}).set(function (v) {
-  if (!this.fromName) this.fromName = v;
-  if (!this.fromReceive) this.fromReceive = v;
-});
+entrySchema
+  .virtual("forFromName")
+  .get(function () {
+    return this.fromName || this.fromReceive || this.entryCreator;
+  })
+  .set(function (v) {
+    if (!this.fromName) this.fromName = v;
+    if (!this.fromReceive) this.fromReceive = v;
+  });
 
 entrySchema.pre("validate", function () {
   if (!this.fromReceive && this.fromName) {
     this.fromReceive = this.fromName;
   }
-  if (!this.EntryCreator && this.forName) {
-    this.EntryCreator = this.forName;
+  if (!this.entryCreator && this.forName) {
+    this.entryCreator = this.forName;
   }
   if (!this.fromName && this.fromReceive) {
     this.fromName = this.fromReceive;
   }
-  if (!this.forName && this.EntryCreator) {
-    this.forName = this.EntryCreator;
+  if (!this.forName && this.entryCreator) {
+    this.forName = this.entryCreator;
   }
 });
 
 entrySchema.pre("save", function () {
-  if (this.isModified("EntryCreator") && this.EntryCreator) {
-    this.EntryCreator = capitalizeName(this.EntryCreator);
+  if (this.isModified("entryCreator") && this.entryCreator) {
+    this.entryCreator = capitalizeName(this.entryCreator);
   }
   if (this.isModified("fromReceive") && this.fromReceive) {
     this.fromReceive = capitalizeName(this.fromReceive);

@@ -1,11 +1,11 @@
-const mongoose = require('mongoose');
-const Member = require('../models/Member');
-const Entry = require('../models/Entry');
-const ToPay = require('../models/ToPay');
-const Profile = require('../models/Profile');
-const Notification = require('../models/Notification');
-const { sendInviteEmail } = require('../utils/email');
-const { capitalizeName, compareEntriesLatestFirst } = require('../utils/formatters');
+const mongoose = require("mongoose");
+const Member = require("../models/Member");
+const Entry = require("../models/Entry");
+const ToPay = require("../models/ToPay");
+const Profile = require("../models/Profile");
+const Notification = require("../models/Notification");
+const { sendInviteEmail } = require("../utils/email");
+const { capitalizeName, compareEntriesLatestFirst } = require("../utils/formatters");
 
 // Helper to safely get the current logged-in member document, creating or syncing it if necessary
 const getOrSyncCurrentUser = async (reqUser) => {
@@ -19,29 +19,24 @@ const getOrSyncCurrentUser = async (reqUser) => {
   }
   if (!currentUser && reqUser._id) {
     // Check if user exists in Profile collection
-    const profile = await Profile.findOne({
-      $or: [
-        { _id: reqUser._id },
-        { email: (reqUser.email || '').toLowerCase().trim() },
-      ],
-    }) || await Profile.findOne();
+    const profile =
+      (await Profile.findOne({
+        $or: [{ _id: reqUser._id }, { email: (reqUser.email || "").toLowerCase().trim() }],
+      })) || (await Profile.findOne());
 
     if (profile) {
       currentUser = await Member.findOne({
-        $or: [
-          { _id: profile._id },
-          { email: profile.email.toLowerCase().trim() },
-        ],
+        $or: [{ _id: profile._id }, { email: profile.email.toLowerCase().trim() }],
       });
       if (!currentUser) {
         currentUser = new Member({
           _id: profile._id,
-          fullName: profile.fullName || 'Admin',
+          fullName: profile.fullName || "Admin",
           email: profile.email.toLowerCase().trim(),
-          username: profile.username || profile.email.split('@')[0],
-          phoneNumber: profile.phoneNumber || '',
-          avatarColor: profile.avatarColor || '#1976d2',
-          bio: profile.bio || '',
+          username: profile.username || profile.email.split("@")[0],
+          phoneNumber: profile.phoneNumber || "",
+          avatarColor: profile.avatarColor || "#1976d2",
+          bio: profile.bio || "",
           hasLoggedIn: true,
           joinDate: new Date(),
           members: [],
@@ -49,7 +44,7 @@ const getOrSyncCurrentUser = async (reqUser) => {
         try {
           await currentUser.save();
         } catch (saveErr) {
-          console.warn('Could not auto-create Member document from profile:', saveErr.message);
+          console.warn("Could not auto-create Member document from profile:", saveErr.message);
         }
       }
     }
@@ -57,11 +52,11 @@ const getOrSyncCurrentUser = async (reqUser) => {
   if (!currentUser && reqUser.email) {
     currentUser = new Member({
       _id: reqUser._id,
-      fullName: reqUser.fullName || 'User',
+      fullName: reqUser.fullName || "User",
       email: reqUser.email.toLowerCase().trim(),
-      username: reqUser.username || reqUser.email.split('@')[0],
-      phoneNumber: reqUser.phoneNumber || '',
-      avatarColor: reqUser.avatarColor || '#1976d2',
+      username: reqUser.username || reqUser.email.split("@")[0],
+      phoneNumber: reqUser.phoneNumber || "",
+      avatarColor: reqUser.avatarColor || "#1976d2",
       hasLoggedIn: true,
       joinDate: new Date(),
       members: [],
@@ -69,7 +64,7 @@ const getOrSyncCurrentUser = async (reqUser) => {
     try {
       await currentUser.save();
     } catch (saveErr) {
-      console.warn('Could not auto-create Member document fallback:', saveErr.message);
+      console.warn("Could not auto-create Member document fallback:", saveErr.message);
     }
   }
   if (currentUser && !currentUser.members) {
@@ -81,13 +76,13 @@ const getOrSyncCurrentUser = async (reqUser) => {
 // Generate random password meeting validation requirements:
 // At least 8 chars, uppercase, lowercase, number, symbol
 const generateSecurePassword = () => {
-  const uppers = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
-  const lowers = 'abcdefghijkmnopqrstuvwxyz';
-  const numbers = '23456789';
-  const symbols = '!@#$%&*';
+  const uppers = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+  const lowers = "abcdefghijkmnopqrstuvwxyz";
+  const numbers = "23456789";
+  const symbols = "!@#$%&*";
   const all = uppers + lowers + numbers + symbols;
 
-  let pwd = '';
+  let pwd = "";
   pwd += uppers[Math.floor(Math.random() * uppers.length)];
   pwd += lowers[Math.floor(Math.random() * lowers.length)];
   pwd += numbers[Math.floor(Math.random() * numbers.length)];
@@ -97,28 +92,27 @@ const generateSecurePassword = () => {
     pwd += all[Math.floor(Math.random() * all.length)];
   }
 
-  return pwd.split('').sort(() => 0.5 - Math.random()).join('');
+  return pwd
+    .split("")
+    .sort(() => 0.5 - Math.random())
+    .join("");
 };
 
 const getAppUrl = (req) => {
-  const origin = req ? (typeof req.get === 'function' ? req.get('origin') : (req.headers && req.headers.origin)) : null;
+  const origin = req ? (typeof req.get === "function" ? req.get("origin") : req.headers && req.headers.origin) : null;
   if (origin) {
-    return origin.replace(/\/+$/, '');
+    return origin.replace(/\/+$/, "");
   }
-  if (
-    process.env.APP_URL &&
-    !process.env.APP_URL.includes('moneyflow.onrender.com') &&
-    !process.env.APP_URL.includes('localhost')
-  ) {
-    return process.env.APP_URL.replace(/\/+$/, '');
+  if (process.env.APP_URL && !process.env.APP_URL.includes("moneyflow.onrender.com") && !process.env.APP_URL.includes("localhost")) {
+    return process.env.APP_URL.replace(/\/+$/, "");
   }
-  return process.env.APP_URL || 'https://moneyflow-5a2a.onrender.com';
+  return process.env.APP_URL || "https://moneyflow-5a2a.onrender.com";
 };
 
 const deliverMemberInvite = async ({ member, inviterId, appUrl, inviteDate }) => {
-  const inviteLink = `${appUrl}/login?from=mail&invited=true${member.email ? `&email=${encodeURIComponent(member.email)}` : ''}`;
+  const inviteLink = `${appUrl}/login?from=mail&invited=true${member.email ? `&email=${encodeURIComponent(member.email)}` : ""}`;
   let temporaryPassword = member.password;
-  if (!temporaryPassword || temporaryPassword.startsWith('$2a$') || temporaryPassword.startsWith('$2b$')) {
+  if (!temporaryPassword || temporaryPassword.startsWith("$2a$") || temporaryPassword.startsWith("$2b$")) {
     temporaryPassword = generateSecurePassword();
     member.password = temporaryPassword; // will be hashed by pre-save hook
   }
@@ -149,7 +143,7 @@ const getMembers = async (req, res) => {
     const { search } = req.query;
     const currentUser = await getOrSyncCurrentUser(req.user);
     if (!currentUser) {
-      return res.status(401).json({ success: false, message: 'Authentication required' });
+      return res.status(401).json({ success: false, message: "Authentication required" });
     }
     const currentUserId = currentUser._id;
 
@@ -167,27 +161,15 @@ const getMembers = async (req, res) => {
     const memberIds = Array.isArray(currentUser.members) ? currentUser.members : [];
 
     // Only return members currently active in the user's directory
-    const andConditions = [
-      { _id: { $ne: currentUserId } },
-      { _id: { $in: memberIds } },
-    ];
+    const andConditions = [{ _id: { $ne: currentUserId } }, { _id: { $in: memberIds } }];
 
     if (search && search.trim()) {
       andConditions.push({
-        $or: [
-          { fullName: { $regex: search.trim(), $options: 'i' } },
-          { email: { $regex: search.trim(), $options: 'i' } },
-          { phoneNumber: { $regex: search.trim(), $options: 'i' } },
-          { username: { $regex: search.trim(), $options: 'i' } },
-        ],
+        $or: [{ fullName: { $regex: search.trim(), $options: "i" } }, { email: { $regex: search.trim(), $options: "i" } }, { phoneNumber: { $regex: search.trim(), $options: "i" } }, { username: { $regex: search.trim(), $options: "i" } }],
       });
     }
 
-    const [members, userReceiveEntries, userPayEntries] = await Promise.all([
-      Member.find({ $and: andConditions }).sort({ createdAt: -1 }),
-      Entry.find({ userId: currentUserId }).lean(),
-      ToPay.find({ userId: currentUserId }).lean(),
-    ]);
+    const [members, userReceiveEntries, userPayEntries] = await Promise.all([Member.find({ $and: andConditions }).sort({ createdAt: -1 }), Entry.find({ userId: currentUserId }).lean(), ToPay.find({ userId: currentUserId }).lean()]);
 
     // Ensure current user has a contact snapshot (name and phone) for every member in their directory
     // so future profile updates by other members NEVER affect this user's member list!
@@ -198,21 +180,17 @@ const getMembers = async (req, res) => {
 
       for (const m of members) {
         const mIdStr = m._id.toString();
-        const hasCustomName = typeof currentUser.memberCustomNames.get === 'function'
-          ? currentUser.memberCustomNames.has(mIdStr)
-          : currentUser.memberCustomNames[mIdStr] !== undefined;
+        const hasCustomName = typeof currentUser.memberCustomNames.get === "function" ? currentUser.memberCustomNames.has(mIdStr) : currentUser.memberCustomNames[mIdStr] !== undefined;
 
         if (!hasCustomName) {
-          currentUser.memberCustomNames.set(mIdStr, capitalizeName(m.fullName || ''));
+          currentUser.memberCustomNames.set(mIdStr, capitalizeName(m.fullName || ""));
           needsSave = true;
         }
 
-        const hasCustomPhone = typeof currentUser.memberCustomPhoneNumbers.get === 'function'
-          ? currentUser.memberCustomPhoneNumbers.has(mIdStr)
-          : currentUser.memberCustomPhoneNumbers[mIdStr] !== undefined;
+        const hasCustomPhone = typeof currentUser.memberCustomPhoneNumbers.get === "function" ? currentUser.memberCustomPhoneNumbers.has(mIdStr) : currentUser.memberCustomPhoneNumbers[mIdStr] !== undefined;
 
         if (!hasCustomPhone) {
-          currentUser.memberCustomPhoneNumbers.set(mIdStr, m.phoneNumber || '');
+          currentUser.memberCustomPhoneNumbers.set(mIdStr, m.phoneNumber || "");
           needsSave = true;
         }
       }
@@ -221,7 +199,7 @@ const getMembers = async (req, res) => {
         try {
           await currentUser.save();
         } catch (saveErr) {
-          console.warn('Could not snapshot member directory defaults:', saveErr.message);
+          console.warn("Could not snapshot member directory defaults:", saveErr.message);
         }
       }
     }
@@ -238,9 +216,7 @@ const getMembers = async (req, res) => {
         // 1. Name preservation: caller's custom member name ("without only name")
         let customName = null;
         if (customNames) {
-          customName = typeof customNames.get === 'function'
-            ? customNames.get(mIdStr)
-            : customNames[mIdStr];
+          customName = typeof customNames.get === "function" ? customNames.get(mIdStr) : customNames[mIdStr];
         }
         if (customName !== undefined && customName !== null) {
           mObj.fullName = capitalizeName(customName);
@@ -251,9 +227,7 @@ const getMembers = async (req, res) => {
         // 1b. Phone preservation: caller's custom member phone number for their own list
         let customPhone = null;
         if (customPhones) {
-          customPhone = typeof customPhones.get === 'function'
-            ? customPhones.get(mIdStr)
-            : customPhones[mIdStr];
+          customPhone = typeof customPhones.get === "function" ? customPhones.get(mIdStr) : customPhones[mIdStr];
         }
         if (customPhone !== undefined && customPhone !== null) {
           mObj.phoneNumber = customPhone;
@@ -262,9 +236,7 @@ const getMembers = async (req, res) => {
         // 2. Invite Date: only show if the CURRENT USER actually invited this member in this relationship
         let callerInviteDate = null;
         if (inviteDates) {
-          callerInviteDate = typeof inviteDates.get === 'function'
-            ? inviteDates.get(mIdStr)
-            : inviteDates[mIdStr];
+          callerInviteDate = typeof inviteDates.get === "function" ? inviteDates.get(mIdStr) : inviteDates[mIdStr];
         }
 
         if (callerInviteDate) {
@@ -277,25 +249,21 @@ const getMembers = async (req, res) => {
         }
 
         // 3. Compute Pending to Receive & Pending to Pay amounts for this member
-        const mOrigName = (m.fullName || '').toLowerCase().trim();
-        const mCustName = (customName || '').toLowerCase().trim();
+        const mOrigName = (m.fullName || "").toLowerCase().trim();
+        const mCustName = (customName || "").toLowerCase().trim();
 
         const isMatch = (e) => {
           if (e.memberId && String(e.memberId) === mIdStr) return true;
-          const fn = (e.fromReceive || e.toPay || e.EntryCreator || e.fromName || e.forFromName || '').toLowerCase().trim();
+          const fn = (e.fromReceive || e.toPay || e.entryCreator || e.fromName || e.forFromName || "").toLowerCase().trim();
           return (mOrigName && fn === mOrigName) || (mCustName && fn === mCustName);
         };
 
         const mReceiveEntries = userReceiveEntries.filter(isMatch);
         const mPayEntries = userPayEntries.filter(isMatch);
 
-        let pendingReceiveAmount = mReceiveEntries
-          .filter((e) => (e.paymentStatus || 'Pending') === 'Pending' && e.type !== 'Add Balance')
-          .reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
+        let pendingReceiveAmount = mReceiveEntries.filter((e) => (e.paymentStatus || "Pending") === "Pending" && e.type !== "Add Balance").reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
 
-        let pendingPayAmount = mPayEntries
-          .filter((e) => (e.paymentStatus || 'Pending') === 'Pending' && e.type !== 'Add Balance')
-          .reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
+        let pendingPayAmount = mPayEntries.filter((e) => (e.paymentStatus || "Pending") === "Pending" && e.type !== "Add Balance").reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
 
         // Auto-settle if pending receive and pending pay are equal (e.g. ₹ 7,197 == ₹ 7,197)
         if (pendingReceiveAmount > 0 && Math.abs(pendingReceiveAmount - pendingPayAmount) < 0.01) {
@@ -309,7 +277,7 @@ const getMembers = async (req, res) => {
         mObj.totalEntries = mReceiveEntries.length + mPayEntries.length;
 
         return mObj;
-      })
+      }),
     );
 
     res.json({ success: true, count: formattedMembers.length, data: formattedMembers });
@@ -325,32 +293,32 @@ const createMember = async (req, res) => {
     const { fullName, phoneNumber, email, username, password, sendLink } = req.body;
 
     if (!fullName || !fullName.trim()) {
-      return res.status(400).json({ success: false, message: 'Full name is required.' });
+      return res.status(400).json({ success: false, message: "Full name is required." });
     }
 
     const formattedFullName = capitalizeName(fullName.trim());
 
-    const cleanEmail = email ? email.trim().toLowerCase() : '';
+    const cleanEmail = email ? email.trim().toLowerCase() : "";
     if (!cleanEmail) {
-      return res.status(400).json({ success: false, message: 'Email address is required.' });
+      return res.status(400).json({ success: false, message: "Email address is required." });
     }
 
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     if (!emailRegex.test(cleanEmail)) {
-      return res.status(400).json({ success: false, message: 'Please enter a valid email address.' });
+      return res.status(400).json({ success: false, message: "Please enter a valid email address." });
     }
 
     // Prevent inviting own logged-in email
     if (req.user && req.user.email && req.user.email.toLowerCase().trim() === cleanEmail) {
       return res.status(400).json({
         success: false,
-        message: 'You cannot invite your own email address.',
+        message: "You cannot invite your own email address.",
       });
     }
 
     // Check if member already exists in the system
     const existingMember = await Member.findOne({
-      email: { $regex: new RegExp(`^${cleanEmail.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') },
+      email: { $regex: new RegExp(`^${cleanEmail.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i") },
     });
 
     if (existingMember) {
@@ -359,26 +327,22 @@ const createMember = async (req, res) => {
       if (!currentUser) {
         return res.status(400).json({
           success: false,
-          message: 'Failed to identify the logged-in user account.',
+          message: "Failed to identify the logged-in user account.",
         });
       }
 
       if (!currentUser.members) currentUser.members = [];
 
-      const isAlreadyInDirectory = currentUser.members.some(
-        (mId) => String(mId) === String(existingMember._id)
-      );
+      const isAlreadyInDirectory = currentUser.members.some((mId) => String(mId) === String(existingMember._id));
 
       if (isAlreadyInDirectory) {
         return res.status(400).json({
           success: false,
-          message: 'This member is already in your members list.',
+          message: "This member is already in your members list.",
         });
       }
 
-      const isActiveJoinedUser = Boolean(
-        !existingMember.isUserDeleted && (existingMember.hasLoggedIn || existingMember.joinDate)
-      );
+      const isActiveJoinedUser = Boolean(!existingMember.isUserDeleted && (existingMember.hasLoggedIn || existingMember.joinDate));
 
       const mIdStr = existingMember._id.toString();
       if (!currentUser.memberCustomNames) currentUser.memberCustomNames = new Map();
@@ -386,7 +350,7 @@ const createMember = async (req, res) => {
       if (!currentUser.memberInviteDates) currentUser.memberInviteDates = new Map();
       currentUser.members.push(existingMember._id);
       currentUser.memberCustomNames.set(mIdStr, formattedFullName);
-      currentUser.memberCustomPhoneNumbers.set(mIdStr, phoneNumber ? phoneNumber.trim() : '');
+      currentUser.memberCustomPhoneNumbers.set(mIdStr, phoneNumber ? phoneNumber.trim() : "");
 
       if (!isActiveJoinedUser) {
         existingMember.isUserDeleted = false;
@@ -404,7 +368,7 @@ const createMember = async (req, res) => {
             currentUser.memberInviteDates.set(mIdStr, inviteDate);
           }
         } else {
-          if (typeof currentUser.memberInviteDates.delete === 'function') {
+          if (typeof currentUser.memberInviteDates.delete === "function") {
             currentUser.memberInviteDates.delete(mIdStr);
           } else {
             delete currentUser.memberInviteDates[mIdStr];
@@ -415,7 +379,7 @@ const createMember = async (req, res) => {
 
         const dataObj = existingMember.toObject ? existingMember.toObject() : { ...existingMember };
         dataObj.fullName = formattedFullName;
-        dataObj.phoneNumber = phoneNumber ? phoneNumber.trim() : '';
+        dataObj.phoneNumber = phoneNumber ? phoneNumber.trim() : "";
         dataObj.inviteSent = invitedNow;
         dataObj.lastInviteSentAt = invitedNow ? inviteDate : null;
 
@@ -423,12 +387,12 @@ const createMember = async (req, res) => {
           success: true,
           data: dataObj,
           alreadyRegistered: false,
-          message: invitedNow ? 'Member invited successfully.' : 'Member created successfully.',
+          message: invitedNow ? "Member invited successfully." : "Member created successfully.",
         });
       }
 
       // 2. Member already active in app -> directly add to current user's members directory
-      if (typeof currentUser.memberInviteDates.delete === 'function') {
+      if (typeof currentUser.memberInviteDates.delete === "function") {
         currentUser.memberInviteDates.delete(mIdStr);
       } else {
         delete currentUser.memberInviteDates[mIdStr];
@@ -445,24 +409,20 @@ const createMember = async (req, res) => {
         if (!existingDoc.members.some((id) => String(id) === curIdStr)) {
           existingDoc.members.push(currentUser._id);
         }
-        const hasCustomName = typeof existingDoc.memberCustomNames.get === 'function'
-          ? existingDoc.memberCustomNames.has(curIdStr)
-          : existingDoc.memberCustomNames[curIdStr] !== undefined;
+        const hasCustomName = typeof existingDoc.memberCustomNames.get === "function" ? existingDoc.memberCustomNames.has(curIdStr) : existingDoc.memberCustomNames[curIdStr] !== undefined;
         if (!hasCustomName) {
           existingDoc.memberCustomNames.set(curIdStr, currentUser.fullName);
         }
-        const hasCustomPhone = typeof existingDoc.memberCustomPhoneNumbers.get === 'function'
-          ? existingDoc.memberCustomPhoneNumbers.has(curIdStr)
-          : existingDoc.memberCustomPhoneNumbers[curIdStr] !== undefined;
+        const hasCustomPhone = typeof existingDoc.memberCustomPhoneNumbers.get === "function" ? existingDoc.memberCustomPhoneNumbers.has(curIdStr) : existingDoc.memberCustomPhoneNumbers[curIdStr] !== undefined;
         if (!hasCustomPhone) {
-          existingDoc.memberCustomPhoneNumbers.set(curIdStr, currentUser.phoneNumber || '');
+          existingDoc.memberCustomPhoneNumbers.set(curIdStr, currentUser.phoneNumber || "");
         }
         await existingDoc.save();
       }
 
       const dataObj = existingMember.toObject ? existingMember.toObject() : { ...existingMember };
       dataObj.fullName = formattedFullName;
-      dataObj.phoneNumber = phoneNumber ? phoneNumber.trim() : '';
+      dataObj.phoneNumber = phoneNumber ? phoneNumber.trim() : "";
       dataObj.inviteSent = false;
       dataObj.lastInviteSentAt = null;
 
@@ -474,10 +434,10 @@ const createMember = async (req, res) => {
       });
     }
 
-    let cleanUsername = username ? username.trim() : cleanEmail.split('@')[0];
+    let cleanUsername = username ? username.trim() : cleanEmail.split("@")[0];
     if (cleanUsername) {
       const existingUsername = await Member.findOne({
-        username: { $regex: new RegExp(`^${cleanUsername.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') },
+        username: { $regex: new RegExp(`^${cleanUsername.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i") },
       });
       if (existingUsername) {
         cleanUsername = `${cleanUsername}${Math.floor(100 + Math.random() * 900)}`;
@@ -485,13 +445,11 @@ const createMember = async (req, res) => {
     }
 
     // Generate random secure password satisfying password requirements (length >= 8, mixed characters)
-    const temporaryPassword = (password && password.trim().length >= 6)
-      ? password.trim()
-      : generateSecurePassword();
+    const temporaryPassword = password && password.trim().length >= 6 ? password.trim() : generateSecurePassword();
 
     const member = new Member({
       fullName: formattedFullName,
-      phoneNumber: '', // NEVER set phoneNumber on member document so their personal profile starts clean
+      phoneNumber: "", // NEVER set phoneNumber on member document so their personal profile starts clean
       email: cleanEmail,
       username: cleanUsername,
       password: temporaryPassword, // pre-save hook in Member will hash it with bcrypt
@@ -528,7 +486,7 @@ const createMember = async (req, res) => {
         currentUser.members.push(member._id);
       }
       currentUser.memberCustomNames.set(newIdStr, formattedFullName);
-      currentUser.memberCustomPhoneNumbers.set(newIdStr, phoneNumber ? phoneNumber.trim() : '');
+      currentUser.memberCustomPhoneNumbers.set(newIdStr, phoneNumber ? phoneNumber.trim() : "");
       if (sendLink && member.lastInviteSentAt) {
         currentUser.memberInviteDates.set(newIdStr, member.lastInviteSentAt);
       }
@@ -536,12 +494,12 @@ const createMember = async (req, res) => {
     }
 
     const retData = member.toObject ? member.toObject() : { ...member };
-    retData.phoneNumber = phoneNumber ? phoneNumber.trim() : '';
+    retData.phoneNumber = phoneNumber ? phoneNumber.trim() : "";
 
     res.status(201).json({
       success: true,
       data: retData,
-      message: 'Member created successfully.',
+      message: "Member created successfully.",
       temporaryPassword,
     });
   } catch (error) {
@@ -557,7 +515,7 @@ const updateMember = async (req, res) => {
     const member = await Member.findById(req.params.id);
 
     if (!member) {
-      return res.status(404).json({ success: false, message: 'Member not found.' });
+      return res.status(404).json({ success: false, message: "Member not found." });
     }
 
     const currentUser = await getOrSyncCurrentUser(req.user);
@@ -575,7 +533,7 @@ const updateMember = async (req, res) => {
         currentUser.memberCustomNames.set(mIdStr, capitalizeName(fullName));
       }
       if (phoneNumber !== undefined) {
-        currentUser.memberCustomPhoneNumbers.set(mIdStr, phoneNumber ? phoneNumber.trim() : '');
+        currentUser.memberCustomPhoneNumbers.set(mIdStr, phoneNumber ? phoneNumber.trim() : "");
       }
       await currentUser.save();
     }
@@ -584,22 +542,22 @@ const updateMember = async (req, res) => {
     if (!hasJoined) {
       if (email !== undefined) {
         const cleanEmail = email.trim().toLowerCase();
-        if (cleanEmail && cleanEmail !== (member.email || '').toLowerCase()) {
+        if (cleanEmail && cleanEmail !== (member.email || "").toLowerCase()) {
           const existingEmail = await Member.findOne({
-            email: { $regex: new RegExp(`^${cleanEmail.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') },
+            email: { $regex: new RegExp(`^${cleanEmail.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i") },
             _id: { $ne: member._id },
           });
           if (existingEmail) {
             return res.status(400).json({
               success: false,
-              message: 'This email address already exists.',
+              message: "This email address already exists.",
             });
           }
           member.email = cleanEmail;
         }
       }
-      if (username !== undefined) member.username = username ? username.trim() : '';
-      if (password !== undefined && password !== '') member.password = password;
+      if (username !== undefined) member.username = username ? username.trim() : "";
+      if (password !== undefined && password !== "") member.password = password;
       await member.save();
     }
 
@@ -607,18 +565,14 @@ const updateMember = async (req, res) => {
     if (fullName !== undefined) {
       returnData.fullName = capitalizeName(fullName);
     } else {
-      const cName = currentUser?.memberCustomNames
-        ? (typeof currentUser.memberCustomNames.get === 'function' ? currentUser.memberCustomNames.get(mIdStr) : currentUser.memberCustomNames[mIdStr])
-        : null;
+      const cName = currentUser?.memberCustomNames ? (typeof currentUser.memberCustomNames.get === "function" ? currentUser.memberCustomNames.get(mIdStr) : currentUser.memberCustomNames[mIdStr]) : null;
       if (cName) returnData.fullName = capitalizeName(cName);
     }
 
     if (phoneNumber !== undefined) {
-      returnData.phoneNumber = phoneNumber ? phoneNumber.trim() : '';
+      returnData.phoneNumber = phoneNumber ? phoneNumber.trim() : "";
     } else {
-      const cPhone = currentUser?.memberCustomPhoneNumbers
-        ? (typeof currentUser.memberCustomPhoneNumbers.get === 'function' ? currentUser.memberCustomPhoneNumbers.get(mIdStr) : currentUser.memberCustomPhoneNumbers[mIdStr])
-        : null;
+      const cPhone = currentUser?.memberCustomPhoneNumbers ? (typeof currentUser.memberCustomPhoneNumbers.get === "function" ? currentUser.memberCustomPhoneNumbers.get(mIdStr) : currentUser.memberCustomPhoneNumbers[mIdStr]) : null;
       if (cPhone !== undefined && cPhone !== null) {
         returnData.phoneNumber = cPhone;
       }
@@ -627,7 +581,7 @@ const updateMember = async (req, res) => {
     return res.json({
       success: true,
       data: returnData,
-      message: 'Member updated successfully.',
+      message: "Member updated successfully.",
     });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
@@ -636,52 +590,43 @@ const updateMember = async (req, res) => {
 
 const getCustomMapValue = (mapOrObj, key) => {
   if (!mapOrObj) return null;
-  return typeof mapOrObj.get === 'function' ? mapOrObj.get(key) : mapOrObj[key];
+  return typeof mapOrObj.get === "function" ? mapOrObj.get(key) : mapOrObj[key];
 };
 
 const buildMemberEntryNameConditions = (member, customName) => {
-  const escapedName = (member.fullName || '').replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&');
-  const conditions = [
-    { memberId: member._id },
-    { memberId: member._id.toString() },
-  ];
+  const escapedName = (member.fullName || "").replace(/[-[\]{}()*+?.,\\^$|#\s]/g, "\\$&");
+  const conditions = [{ memberId: member._id }, { memberId: member._id.toString() }];
   if (escapedName) {
-    conditions.push({ EntryCreator: { $regex: new RegExp(`^\\s*${escapedName}\\s*$`, 'i') } });
-    conditions.push({ toPay: { $regex: new RegExp(`^\\s*${escapedName}\\s*$`, 'i') } });
-    conditions.push({ fromReceive: { $regex: new RegExp(`^\\s*${escapedName}\\s*$`, 'i') } });
-    conditions.push({ fromName: { $regex: new RegExp(`^\\s*${escapedName}\\s*$`, 'i') } });
-    conditions.push({ forFromName: { $regex: new RegExp(`^\\s*${escapedName}\\s*$`, 'i') } });
+    conditions.push({ entryCreator: { $regex: new RegExp(`^\\s*${escapedName}\\s*$`, "i") } });
+    conditions.push({ toPay: { $regex: new RegExp(`^\\s*${escapedName}\\s*$`, "i") } });
+    conditions.push({ fromReceive: { $regex: new RegExp(`^\\s*${escapedName}\\s*$`, "i") } });
+    conditions.push({ fromName: { $regex: new RegExp(`^\\s*${escapedName}\\s*$`, "i") } });
+    conditions.push({ forFromName: { $regex: new RegExp(`^\\s*${escapedName}\\s*$`, "i") } });
   }
   if (customName) {
-    const escapedCustom = customName.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&');
-    conditions.push({ EntryCreator: { $regex: new RegExp(`^\\s*${escapedCustom}\\s*$`, 'i') } });
-    conditions.push({ toPay: { $regex: new RegExp(`^\\s*${escapedCustom}\\s*$`, 'i') } });
-    conditions.push({ fromReceive: { $regex: new RegExp(`^\\s*${escapedCustom}\\s*$`, 'i') } });
-    conditions.push({ fromName: { $regex: new RegExp(`^\\s*${escapedCustom}\\s*$`, 'i') } });
-    conditions.push({ forFromName: { $regex: new RegExp(`^\\s*${escapedCustom}\\s*$`, 'i') } });
+    const escapedCustom = customName.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, "\\$&");
+    conditions.push({ entryCreator: { $regex: new RegExp(`^\\s*${escapedCustom}\\s*$`, "i") } });
+    conditions.push({ toPay: { $regex: new RegExp(`^\\s*${escapedCustom}\\s*$`, "i") } });
+    conditions.push({ fromReceive: { $regex: new RegExp(`^\\s*${escapedCustom}\\s*$`, "i") } });
+    conditions.push({ fromName: { $regex: new RegExp(`^\\s*${escapedCustom}\\s*$`, "i") } });
+    conditions.push({ forFromName: { $regex: new RegExp(`^\\s*${escapedCustom}\\s*$`, "i") } });
   }
   if (member.username) {
-    const escapedUsername = member.username.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&');
-    conditions.push({ EntryCreator: { $regex: new RegExp(`^\\s*${escapedUsername}\\s*$`, 'i') } });
-    conditions.push({ toPay: { $regex: new RegExp(`^\\s*${escapedUsername}\\s*$`, 'i') } });
-    conditions.push({ fromReceive: { $regex: new RegExp(`^\\s*${escapedUsername}\\s*$`, 'i') } });
-    conditions.push({ fromName: { $regex: new RegExp(`^\\s*${escapedUsername}\\s*$`, 'i') } });
-    conditions.push({ forFromName: { $regex: new RegExp(`^\\s*${escapedUsername}\\s*$`, 'i') } });
+    const escapedUsername = member.username.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, "\\$&");
+    conditions.push({ entryCreator: { $regex: new RegExp(`^\\s*${escapedUsername}\\s*$`, "i") } });
+    conditions.push({ toPay: { $regex: new RegExp(`^\\s*${escapedUsername}\\s*$`, "i") } });
+    conditions.push({ fromReceive: { $regex: new RegExp(`^\\s*${escapedUsername}\\s*$`, "i") } });
+    conditions.push({ fromName: { $regex: new RegExp(`^\\s*${escapedUsername}\\s*$`, "i") } });
+    conditions.push({ forFromName: { $regex: new RegExp(`^\\s*${escapedUsername}\\s*$`, "i") } });
   }
   return conditions;
 };
 
-const isUnsettledEntry = (entry) =>
-  (entry.paymentStatus || 'Pending') === 'Pending' && entry.type !== 'Add Balance';
+const isUnsettledEntry = (entry) => (entry.paymentStatus || "Pending") === "Pending" && entry.type !== "Add Balance";
 
 const UNSETTLED_ENTRY_FILTER = {
-  type: { $ne: 'Add Balance' },
-  $or: [
-    { paymentStatus: 'Pending' },
-    { paymentStatus: { $exists: false } },
-    { paymentStatus: null },
-    { paymentStatus: '' },
-  ],
+  type: { $ne: "Add Balance" },
+  $or: [{ paymentStatus: "Pending" }, { paymentStatus: { $exists: false } }, { paymentStatus: null }, { paymentStatus: "" }],
 };
 
 const buildUserScopedMemberEntryQuery = (reqUserId, currentUser, member) => {
@@ -697,17 +642,14 @@ const buildUserScopedMemberEntryQuery = (reqUserId, currentUser, member) => {
 
 // Helper to auto-settle reciprocal entries between currentUser and member when pending receive and pending pay are equal
 const autoSettleMemberEntriesIfBalanced = async (reqUserId, currentUser, member) => {
-  if (!reqUserId || !member) return { settled: false, netAmount: 0, settledType: 'Settled' };
+  if (!reqUserId || !member) return { settled: false, netAmount: 0, settledType: "Settled" };
 
   const memberDoc = member._id ? member : await Member.findById(member);
-  if (!memberDoc) return { settled: false, netAmount: 0, settledType: 'Settled' };
+  if (!memberDoc) return { settled: false, netAmount: 0, settledType: "Settled" };
 
   const { query: entryQuery } = buildUserScopedMemberEntryQuery(reqUserId, currentUser, memberDoc);
 
-  const [receiveEntries, payEntries] = await Promise.all([
-    Entry.find({ $and: [entryQuery, UNSETTLED_ENTRY_FILTER] }),
-    ToPay.find({ $and: [entryQuery, UNSETTLED_ENTRY_FILTER] }),
-  ]);
+  const [receiveEntries, payEntries] = await Promise.all([Entry.find({ $and: [entryQuery, UNSETTLED_ENTRY_FILTER] }), ToPay.find({ $and: [entryQuery, UNSETTLED_ENTRY_FILTER] })]);
 
   const pendingReceive = receiveEntries.reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
   const pendingPay = payEntries.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
@@ -721,89 +663,59 @@ const autoSettleMemberEntriesIfBalanced = async (reqUserId, currentUser, member)
 
     // 1. Mark currentUser's entries: Entry -> Received, ToPay -> Paid
     if (receiveIds.length > 0) {
-      await Entry.updateMany(
-        { _id: { $in: receiveIds } },
-        { $set: { paymentStatus: 'Received', isAutoSettled: true, settlementGroupId } }
-      );
+      await Entry.updateMany({ _id: { $in: receiveIds } }, { $set: { paymentStatus: "Received", isAutoSettled: true, settlementGroupId } });
     }
     if (payIds.length > 0) {
-      await ToPay.updateMany(
-        { _id: { $in: payIds } },
-        { $set: { paymentStatus: 'Paid', isAutoSettled: true, settlementGroupId } }
-      );
+      await ToPay.updateMany({ _id: { $in: payIds } }, { $set: { paymentStatus: "Paid", isAutoSettled: true, settlementGroupId } });
     }
 
     // 2. Sync reciprocal splitGroupId mirrors across both accounts
     const receiveSplitGroupIds = receiveEntries.map((e) => e.splitGroupId).filter(Boolean);
     if (receiveSplitGroupIds.length > 0) {
-      await ToPay.updateMany(
-        { splitGroupId: { $in: receiveSplitGroupIds }, userId: { $ne: reqUserId } },
-        { $set: { paymentStatus: 'Paid', status: 'Paid', isAutoSettled: true, settlementGroupId } }
-      );
+      await ToPay.updateMany({ splitGroupId: { $in: receiveSplitGroupIds }, userId: { $ne: reqUserId } }, { $set: { paymentStatus: "Paid", status: "Paid", isAutoSettled: true, settlementGroupId } });
     }
 
     const paySplitGroupIds = payEntries.map((p) => p.splitGroupId).filter(Boolean);
     if (paySplitGroupIds.length > 0) {
-      await Entry.updateMany(
-        { splitGroupId: { $in: paySplitGroupIds }, userId: { $ne: reqUserId } },
-        { $set: { paymentStatus: 'Received', status: 'Received', isAutoSettled: true, settlementGroupId } }
-      );
+      await Entry.updateMany({ splitGroupId: { $in: paySplitGroupIds }, userId: { $ne: reqUserId } }, { $set: { paymentStatus: "Received", status: "Received", isAutoSettled: true, settlementGroupId } });
     }
 
     // 3. Sync regular reciprocal entries where other member has a registered account (memberDoc._id)
-    const currentUserName = (currentUser?.fullName || '').trim();
+    const currentUserName = (currentUser?.fullName || "").trim();
 
     // Reciprocal for receiveEntries -> other member's ToPay should be Paid
     for (const reg of receiveEntries.filter((e) => !e.splitGroupId && e.memberId)) {
-      await ToPay.updateMany(
-        { userId: reg.memberId, memberId: reqUserId, amount: reg.amount, date: reg.date },
-        { $set: { paymentStatus: 'Paid', status: 'Paid', isAutoSettled: true, settlementGroupId } }
-      );
+      await ToPay.updateMany({ userId: reg.memberId, memberId: reqUserId, amount: reg.amount, date: reg.date }, { $set: { paymentStatus: "Paid", status: "Paid", isAutoSettled: true, settlementGroupId } });
     }
     // Direct pending ToPay in other member's account matching reqUserId
-    await ToPay.updateMany(
-      { userId: memberDoc._id, memberId: reqUserId, paymentStatus: 'Pending' },
-      { $set: { paymentStatus: 'Paid', status: 'Paid', isAutoSettled: true, settlementGroupId } }
-    );
+    await ToPay.updateMany({ userId: memberDoc._id, memberId: reqUserId, paymentStatus: "Pending" }, { $set: { paymentStatus: "Paid", status: "Paid", isAutoSettled: true, settlementGroupId } });
     if (currentUserName) {
-      const escapedName = currentUserName.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&');
+      const escapedName = currentUserName.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, "\\$&");
       await ToPay.updateMany(
         {
           userId: memberDoc._id,
-          $or: [
-            { fromName: { $regex: new RegExp(`^\\s*${escapedName}\\s*$`, 'i') } },
-            { forFromName: { $regex: new RegExp(`^\\s*${escapedName}\\s*$`, 'i') } },
-          ],
-          paymentStatus: 'Pending',
+          $or: [{ fromName: { $regex: new RegExp(`^\\s*${escapedName}\\s*$`, "i") } }, { forFromName: { $regex: new RegExp(`^\\s*${escapedName}\\s*$`, "i") } }],
+          paymentStatus: "Pending",
         },
-        { $set: { paymentStatus: 'Paid', status: 'Paid', isAutoSettled: true, settlementGroupId } }
+        { $set: { paymentStatus: "Paid", status: "Paid", isAutoSettled: true, settlementGroupId } },
       );
     }
 
     // Reciprocal for payEntries -> other member's Entry should be Received
     for (const reg of payEntries.filter((p) => !p.splitGroupId && p.memberId)) {
-      await Entry.updateMany(
-        { userId: reg.memberId, memberId: reqUserId, amount: reg.amount, date: reg.date },
-        { $set: { paymentStatus: 'Received', status: 'Received', isAutoSettled: true, settlementGroupId } }
-      );
+      await Entry.updateMany({ userId: reg.memberId, memberId: reqUserId, amount: reg.amount, date: reg.date }, { $set: { paymentStatus: "Received", status: "Received", isAutoSettled: true, settlementGroupId } });
     }
     // Direct pending Entry in other member's account matching reqUserId
-    await Entry.updateMany(
-      { userId: memberDoc._id, memberId: reqUserId, paymentStatus: 'Pending' },
-      { $set: { paymentStatus: 'Received', status: 'Received', isAutoSettled: true, settlementGroupId } }
-    );
+    await Entry.updateMany({ userId: memberDoc._id, memberId: reqUserId, paymentStatus: "Pending" }, { $set: { paymentStatus: "Received", status: "Received", isAutoSettled: true, settlementGroupId } });
     if (currentUserName) {
-      const escapedName = currentUserName.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&');
+      const escapedName = currentUserName.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, "\\$&");
       await Entry.updateMany(
         {
           userId: memberDoc._id,
-          $or: [
-            { fromName: { $regex: new RegExp(`^\\s*${escapedName}\\s*$`, 'i') } },
-            { forFromName: { $regex: new RegExp(`^\\s*${escapedName}\\s*$`, 'i') } },
-          ],
-          paymentStatus: 'Pending',
+          $or: [{ fromName: { $regex: new RegExp(`^\\s*${escapedName}\\s*$`, "i") } }, { forFromName: { $regex: new RegExp(`^\\s*${escapedName}\\s*$`, "i") } }],
+          paymentStatus: "Pending",
         },
-        { $set: { paymentStatus: 'Received', status: 'Received', isAutoSettled: true, settlementGroupId } }
+        { $set: { paymentStatus: "Received", status: "Received", isAutoSettled: true, settlementGroupId } },
       );
     }
 
@@ -812,7 +724,7 @@ const autoSettleMemberEntriesIfBalanced = async (reqUserId, currentUser, member)
       pendingReceive: 0,
       pendingPay: 0,
       netAmount: 0,
-      settledType: 'Settled',
+      settledType: "Settled",
       settlementGroupId,
       settledCount: receiveEntries.length + payEntries.length,
     };
@@ -825,7 +737,7 @@ const autoSettleMemberEntriesIfBalanced = async (reqUserId, currentUser, member)
     pendingReceive: Math.trunc(pendingReceive),
     pendingPay: Math.trunc(pendingPay),
     netAmount,
-    settledType: netDiff > 0 ? 'Final Receive' : netDiff < 0 ? 'Final Pay' : 'Settled',
+    settledType: netDiff > 0 ? "Final Receive" : netDiff < 0 ? "Final Pay" : "Settled",
   };
 };
 
@@ -835,7 +747,7 @@ const getMemberEntriesSummary = async (req, res) => {
   try {
     const member = await Member.findById(req.params.id);
     if (!member) {
-      return res.status(404).json({ success: false, message: 'Member not found.' });
+      return res.status(404).json({ success: false, message: "Member not found." });
     }
 
     const currentUser = await getOrSyncCurrentUser(req.user);
@@ -843,30 +755,19 @@ const getMemberEntriesSummary = async (req, res) => {
     // 1. Auto-settle if pending receive and pending pay are equal
     await autoSettleMemberEntriesIfBalanced(req.user._id, currentUser, member);
 
-    const { query: entryQuery, customName } = buildUserScopedMemberEntryQuery(
-      req.user._id,
-      currentUser,
-      member
-    );
+    const { query: entryQuery, customName } = buildUserScopedMemberEntryQuery(req.user._id, currentUser, member);
 
-    const [receiveEntries, toPayEntries] = await Promise.all([
-      Entry.find(entryQuery).sort({ date: -1, time: -1, createdAt: -1 }),
-      ToPay.find(entryQuery).sort({ date: -1, time: -1, createdAt: -1 }),
-    ]);
+    const [receiveEntries, toPayEntries] = await Promise.all([Entry.find(entryQuery).sort({ date: -1, time: -1, createdAt: -1 }), ToPay.find(entryQuery).sort({ date: -1, time: -1, createdAt: -1 })]);
 
     const allEntries = [...receiveEntries, ...toPayEntries].sort(compareEntriesLatestFirst);
     const unsettledEntries = allEntries.filter(isUnsettledEntry);
 
-    const pendingReceive = receiveEntries
-      .filter(isUnsettledEntry)
-      .reduce((acc, curr) => acc + (curr.amount || 0), 0);
-    const pendingPay = toPayEntries
-      .filter(isUnsettledEntry)
-      .reduce((acc, curr) => acc + (curr.amount || 0), 0);
+    const pendingReceive = receiveEntries.filter(isUnsettledEntry).reduce((acc, curr) => acc + (curr.amount || 0), 0);
+    const pendingPay = toPayEntries.filter(isUnsettledEntry).reduce((acc, curr) => acc + (curr.amount || 0), 0);
 
     const netDiff = pendingReceive - pendingPay;
     const netUnsettledAmount = Math.trunc(Math.abs(netDiff));
-    const settledType = netDiff > 0 ? 'Final Receive' : netDiff < 0 ? 'Final Pay' : 'Settled';
+    const settledType = netDiff > 0 ? "Final Receive" : netDiff < 0 ? "Final Pay" : "Settled";
     const hasUnsettled = netUnsettledAmount > 0;
 
     res.json({
@@ -899,7 +800,7 @@ const getBulkMembersEntriesSummary = async (req, res) => {
   try {
     const { ids } = req.body;
     if (!ids || !Array.isArray(ids) || ids.length === 0) {
-      return res.status(400).json({ success: false, message: 'No members selected.' });
+      return res.status(400).json({ success: false, message: "No members selected." });
     }
 
     const members = await Member.find({ _id: { $in: ids } });
@@ -919,9 +820,7 @@ const getBulkMembersEntriesSummary = async (req, res) => {
     const currentUser = await getOrSyncCurrentUser(req.user);
 
     // 1. Auto-settle any balanced members
-    await Promise.all(
-      members.map((m) => autoSettleMemberEntriesIfBalanced(req.user._id, currentUser, m))
-    );
+    await Promise.all(members.map((m) => autoSettleMemberEntriesIfBalanced(req.user._id, currentUser, m)));
 
     const allQueryConditions = members.flatMap((m) => {
       const cName = getCustomMapValue(currentUser?.memberCustomNames, m._id.toString());
@@ -933,24 +832,21 @@ const getBulkMembersEntriesSummary = async (req, res) => {
       $or: allQueryConditions,
     };
 
-    const [receiveEntries, toPayEntries] = await Promise.all([
-      Entry.find(entryQuery),
-      ToPay.find(entryQuery),
-    ]);
+    const [receiveEntries, toPayEntries] = await Promise.all([Entry.find(entryQuery), ToPay.find(entryQuery)]);
 
     const unsettledReceive = receiveEntries.filter(isUnsettledEntry);
     const unsettledPay = toPayEntries.filter(isUnsettledEntry);
 
     const memberSummary = members.map((m) => {
       const mIdStr = m._id.toString();
-      const mOrigName = (m.fullName || '').toLowerCase().trim();
+      const mOrigName = (m.fullName || "").toLowerCase().trim();
       const cName = getCustomMapValue(currentUser?.memberCustomNames, mIdStr);
-      const mCustName = (cName || '').toLowerCase().trim();
-      const mUser = (m.username || '').toLowerCase().trim();
+      const mCustName = (cName || "").toLowerCase().trim();
+      const mUser = (m.username || "").toLowerCase().trim();
 
       const isMatch = (e) => {
         if (e.memberId && String(e.memberId) === mIdStr) return true;
-        const fn = (e.fromReceive || e.toPay || e.EntryCreator || e.fromName || e.forFromName || '').toLowerCase().trim();
+        const fn = (e.fromReceive || e.toPay || e.entryCreator || e.fromName || e.forFromName || "").toLowerCase().trim();
         return (mOrigName && fn === mOrigName) || (mCustName && fn === mCustName) || (mUser && fn === mUser);
       };
 
@@ -961,13 +857,13 @@ const getBulkMembersEntriesSummary = async (req, res) => {
       const payAmt = mPay.reduce((a, c) => a + (c.amount || 0), 0);
       const netDiff = recAmt - payAmt;
       const netAmount = Math.trunc(Math.abs(netDiff));
-      const settledType = netDiff > 0 ? 'Final Receive' : netDiff < 0 ? 'Final Pay' : 'Settled';
+      const settledType = netDiff > 0 ? "Final Receive" : netDiff < 0 ? "Final Pay" : "Settled";
       const isUnsettled = netAmount > 0;
 
       return {
         _id: m._id,
         fullName: cName || m.fullName,
-        count: isUnsettled ? (mRec.length + mPay.length) : 0,
+        count: isUnsettled ? mRec.length + mPay.length : 0,
         totalAmount: netAmount,
         settledType,
         isUnsettled,
@@ -1002,13 +898,13 @@ const removeMembersFromDirectory = async (currentUser, memberIds) => {
     currentUser.members = currentUser.members.filter((id) => !idSet.has(String(id)));
   }
   idSet.forEach((idStr) => {
-    if (currentUser.memberCustomNames && typeof currentUser.memberCustomNames.delete === 'function') {
+    if (currentUser.memberCustomNames && typeof currentUser.memberCustomNames.delete === "function") {
       currentUser.memberCustomNames.delete(idStr);
     }
-    if (currentUser.memberCustomPhoneNumbers && typeof currentUser.memberCustomPhoneNumbers.delete === 'function') {
+    if (currentUser.memberCustomPhoneNumbers && typeof currentUser.memberCustomPhoneNumbers.delete === "function") {
       currentUser.memberCustomPhoneNumbers.delete(idStr);
     }
-    if (currentUser.memberInviteDates && typeof currentUser.memberInviteDates.delete === 'function') {
+    if (currentUser.memberInviteDates && typeof currentUser.memberInviteDates.delete === "function") {
       currentUser.memberInviteDates.delete(idStr);
     }
   });
@@ -1021,21 +917,19 @@ const deleteMember = async (req, res) => {
   try {
     const member = await Member.findById(req.params.id);
     if (!member) {
-      return res.status(404).json({ success: false, message: 'Member not found.' });
+      return res.status(404).json({ success: false, message: "Member not found." });
     }
 
     // 1. Never delete the current logged-in account
     const currentUserId = req.user ? String(req.user._id) : null;
     const currentUserEmail = req.user && req.user.email ? req.user.email.toLowerCase().trim() : null;
 
-    const isCurrentLoggedIn =
-      (currentUserId && String(member._id) === currentUserId) ||
-      (currentUserEmail && member.email && member.email.toLowerCase().trim() === currentUserEmail);
+    const isCurrentLoggedIn = (currentUserId && String(member._id) === currentUserId) || (currentUserEmail && member.email && member.email.toLowerCase().trim() === currentUserEmail);
 
     if (isCurrentLoggedIn) {
       return res.status(400).json({
         success: false,
-        message: 'You cannot delete your logged-in account.',
+        message: "You cannot delete your logged-in account.",
       });
     }
 
@@ -1074,7 +968,7 @@ const bulkDeleteMembers = async (req, res) => {
   try {
     const { ids } = req.body;
     if (!ids || !Array.isArray(ids) || ids.length === 0) {
-      return res.status(400).json({ success: false, message: 'No members selected.' });
+      return res.status(400).json({ success: false, message: "No members selected." });
     }
 
     const currentUserId = req.user ? String(req.user._id) : null;
@@ -1103,9 +997,7 @@ const bulkDeleteMembers = async (req, res) => {
     }
 
     if (membersWithEntries.length > 0) {
-      const namesList = membersWithEntries
-        .map((m) => `${m.name} (${m.settledType}: ₹ ${m.netAmount})`)
-        .join(', ');
+      const namesList = membersWithEntries.map((m) => `${m.name} (${m.settledType}: ₹ ${m.netAmount})`).join(", ");
       return res.status(400).json({
         success: false,
         hasEntries: true,
@@ -1115,7 +1007,7 @@ const bulkDeleteMembers = async (req, res) => {
     }
 
     if (safeToDeleteIds.length === 0) {
-      return res.status(400).json({ success: false, message: 'No eligible members to delete.' });
+      return res.status(400).json({ success: false, message: "No eligible members to delete." });
     }
 
     await removeMembersFromDirectory(currentUser, safeToDeleteIds);
@@ -1136,7 +1028,7 @@ const sendInviteToMember = async (req, res) => {
   try {
     const member = await Member.findById(req.params.id);
     if (!member) {
-      return res.status(404).json({ success: false, message: 'Member not found.' });
+      return res.status(404).json({ success: false, message: "Member not found." });
     }
 
     if (!member.email || !member.email.trim()) {
@@ -1187,7 +1079,7 @@ const bulkInviteMembers = async (req, res) => {
   try {
     const { ids } = req.body;
     if (!ids || !Array.isArray(ids) || ids.length === 0) {
-      return res.status(400).json({ success: false, message: 'No members selected.' });
+      return res.status(400).json({ success: false, message: "No members selected." });
     }
 
     const members = await Member.find({ _id: { $in: ids } });
@@ -1200,7 +1092,7 @@ const bulkInviteMembers = async (req, res) => {
       if (alreadyJoinedMembers.length > 0 && missingEmailMembers.length === 0) {
         return res.status(400).json({
           success: false,
-          message: 'Selected member(s) have already joined the app.',
+          message: "Selected member(s) have already joined the app.",
           sentCount: 0,
           failedCount: 0,
           alreadyJoinedMembers,
@@ -1208,7 +1100,7 @@ const bulkInviteMembers = async (req, res) => {
       }
       return res.status(400).json({
         success: false,
-        message: 'Selected members do not have an email address or have already joined.',
+        message: "Selected members do not have an email address or have already joined.",
         sentCount: 0,
         failedCount: 0,
         missingEmailMembers,
@@ -1239,9 +1131,9 @@ const bulkInviteMembers = async (req, res) => {
           }
           return { success: true, email: member.email };
         } else {
-          throw new Error(emailResult.error || 'Failed to deliver email');
+          throw new Error(emailResult.error || "Failed to deliver email");
         }
-      })
+      }),
     );
 
     if (currentUser) {
@@ -1253,7 +1145,7 @@ const bulkInviteMembers = async (req, res) => {
     const errors = [];
 
     results.forEach((r) => {
-      if (r.status === 'fulfilled') {
+      if (r.status === "fulfilled") {
         sentCount++;
       } else {
         failedCount++;
@@ -1266,7 +1158,7 @@ const bulkInviteMembers = async (req, res) => {
     const hasMissing = missingEmailMembers.length > 0;
     let message = `Invites sent: ${sentCount}`;
     if (hasMissing) {
-      message += `. ${missingEmailMembers.length} member(s) skipped (no email: ${missingEmailMembers.join(', ')})`;
+      message += `. ${missingEmailMembers.length} member(s) skipped (no email: ${missingEmailMembers.join(", ")})`;
     }
     if (failedCount > 0) {
       message += `. Failed: ${failedCount}`;
@@ -1305,12 +1197,12 @@ const checkMemberEmail = async (req, res) => {
         success: true,
         exists: true,
         isOwnEmail: true,
-        message: 'You cannot add your own email address.',
+        message: "You cannot add your own email address.",
       });
     }
 
     const existingMember = await Member.findOne({
-      email: { $regex: new RegExp(`^${cleanEmail.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') },
+      email: { $regex: new RegExp(`^${cleanEmail.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i") },
     });
 
     if (!existingMember) {
@@ -1321,15 +1213,11 @@ const checkMemberEmail = async (req, res) => {
     if (currentUserId) {
       const currentUser = await getOrSyncCurrentUser(req.user);
       if (currentUser && currentUser.members) {
-        isAlreadyInDirectory = currentUser.members.some(
-          (mId) => String(mId) === String(existingMember._id)
-        );
+        isAlreadyInDirectory = currentUser.members.some((mId) => String(mId) === String(existingMember._id));
       }
     }
 
-    const isActiveJoinedUser = Boolean(
-      !existingMember.isUserDeleted && (existingMember.hasLoggedIn || existingMember.joinDate)
-    );
+    const isActiveJoinedUser = Boolean(!existingMember.isUserDeleted && (existingMember.hasLoggedIn || existingMember.joinDate));
 
     if (!isAlreadyInDirectory && !isActiveJoinedUser) {
       return res.json({ success: true, exists: false });
@@ -1342,14 +1230,12 @@ const checkMemberEmail = async (req, res) => {
       member: {
         _id: existingMember._id,
         fullName: existingMember.fullName,
-        phoneNumber: existingMember.phoneNumber || '',
-        username: existingMember.username || '',
+        phoneNumber: existingMember.phoneNumber || "",
+        username: existingMember.username || "",
         email: existingMember.email,
         hasLoggedIn: isActiveJoinedUser,
       },
-      message: isAlreadyInDirectory
-        ? 'This member is already in your members list.'
-        : 'This member is already registered on MoneyFlow.',
+      message: isAlreadyInDirectory ? "This member is already in your members list." : "This member is already registered on MoneyFlow.",
     });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
@@ -1362,12 +1248,12 @@ const getMemberEntriesDetail = async (req, res) => {
   try {
     const currentUserId = req.user ? req.user._id : null;
     if (!currentUserId) {
-      return res.status(401).json({ success: false, message: 'Authentication required' });
+      return res.status(401).json({ success: false, message: "Authentication required" });
     }
 
     const member = await Member.findById(req.params.id);
     if (!member) {
-      return res.status(404).json({ success: false, message: 'Member not found.' });
+      return res.status(404).json({ success: false, message: "Member not found." });
     }
 
     const currentUser = await getOrSyncCurrentUser(req.user);
@@ -1376,35 +1262,26 @@ const getMemberEntriesDetail = async (req, res) => {
     const customPhones = currentUser && currentUser.memberCustomPhoneNumbers ? currentUser.memberCustomPhoneNumbers : null;
     let customName = null;
     if (customNames) {
-      customName = typeof customNames.get === 'function'
-        ? customNames.get(mIdStr)
-        : customNames[mIdStr];
+      customName = typeof customNames.get === "function" ? customNames.get(mIdStr) : customNames[mIdStr];
     }
     const displayName = customName ? capitalizeName(customName) : capitalizeName(member.fullName);
 
     let customPhone = null;
     if (customPhones) {
-      customPhone = typeof customPhones.get === 'function'
-        ? customPhones.get(mIdStr)
-        : customPhones[mIdStr];
+      customPhone = typeof customPhones.get === "function" ? customPhones.get(mIdStr) : customPhones[mIdStr];
     }
-    const displayPhone = (customPhone !== undefined && customPhone !== null)
-      ? customPhone
-      : (member.phoneNumber || '');
+    const displayPhone = customPhone !== undefined && customPhone !== null ? customPhone : member.phoneNumber || "";
 
-    const mOrigName = (member.fullName || '').toLowerCase().trim();
-    const mCustName = (customName || '').toLowerCase().trim();
+    const mOrigName = (member.fullName || "").toLowerCase().trim();
+    const mCustName = (customName || "").toLowerCase().trim();
 
     const isMatch = (e) => {
       if (e.memberId && String(e.memberId) === mIdStr) return true;
-      const fn = (e.fromReceive || e.toPay || e.EntryCreator || e.fromName || e.forFromName || '').toLowerCase().trim();
+      const fn = (e.fromReceive || e.toPay || e.entryCreator || e.fromName || e.forFromName || "").toLowerCase().trim();
       return (mOrigName && fn === mOrigName) || (mCustName && fn === mCustName);
     };
 
-    const [rawReceive, rawPay] = await Promise.all([
-      Entry.find({ userId: currentUserId }).sort({ date: -1, time: -1, createdAt: -1 }).lean(),
-      ToPay.find({ userId: currentUserId }).sort({ date: -1, time: -1, createdAt: -1 }).lean(),
-    ]);
+    const [rawReceive, rawPay] = await Promise.all([Entry.find({ userId: currentUserId }).sort({ date: -1, time: -1, createdAt: -1 }).lean(), ToPay.find({ userId: currentUserId }).sort({ date: -1, time: -1, createdAt: -1 }).lean()]);
 
     const mReceive = rawReceive.filter(isMatch);
     const mPay = rawPay.filter(isMatch);
@@ -1412,7 +1289,7 @@ const getMemberEntriesDetail = async (req, res) => {
     let pendingReceiveAmount = 0;
     for (const e of mReceive) {
       const amt = Number(e.amount) || 0;
-      if ((e.paymentStatus || 'Pending') === 'Pending' && e.type !== 'Add Balance') {
+      if ((e.paymentStatus || "Pending") === "Pending" && e.type !== "Add Balance") {
         pendingReceiveAmount += amt;
       }
     }
@@ -1420,7 +1297,7 @@ const getMemberEntriesDetail = async (req, res) => {
     let pendingPayAmount = 0;
     for (const p of mPay) {
       const amt = Number(p.amount) || 0;
-      if ((p.paymentStatus || 'Pending') === 'Pending' && p.type !== 'Add Balance') {
+      if ((p.paymentStatus || "Pending") === "Pending" && p.type !== "Add Balance") {
         pendingPayAmount += amt;
       }
     }
@@ -1431,17 +1308,17 @@ const getMemberEntriesDetail = async (req, res) => {
       pendingPayAmount = 0;
       const settlementGroupId = settleResult?.settlementGroupId || null;
       mReceive.forEach((e) => {
-        if ((e.paymentStatus || 'Pending') === 'Pending' && e.type !== 'Add Balance') {
-          e.paymentStatus = 'Received';
-          e.status = 'Received';
+        if ((e.paymentStatus || "Pending") === "Pending" && e.type !== "Add Balance") {
+          e.paymentStatus = "Received";
+          e.status = "Received";
           e.isAutoSettled = true;
           e.settlementGroupId = settlementGroupId;
         }
       });
       mPay.forEach((p) => {
-        if ((p.paymentStatus || 'Pending') === 'Pending' && p.type !== 'Add Balance') {
-          p.paymentStatus = 'Paid';
-          p.status = 'Paid';
+        if ((p.paymentStatus || "Pending") === "Pending" && p.type !== "Add Balance") {
+          p.paymentStatus = "Paid";
+          p.status = "Paid";
           p.isAutoSettled = true;
           p.settlementGroupId = settlementGroupId;
         }
@@ -1452,28 +1329,28 @@ const getMemberEntriesDetail = async (req, res) => {
       const isMine = !e.creatorUserId || String(e.creatorUserId) === String(currentUserId);
       return {
         _id: e._id,
-        direction: 'To Receive',
-        directionType: 'receive',
-        type: e.type || (['Expense', 'Loan', 'Split'].includes(e.status) ? e.status : 'Expense'),
+        direction: "To Receive",
+        directionType: "receive",
+        type: e.type || (["Expense", "Loan", "Split"].includes(e.status) ? e.status : "Expense"),
         amount: Math.trunc(e.amount || 0),
         date: e.date,
         time: e.time,
-        paymentStatus: e.paymentStatus || 'Pending',
+        paymentStatus: e.paymentStatus || "Pending",
         status: e.status,
         isSplit: Boolean(e.isSplit),
         splitGroupId: e.splitGroupId,
         originalTotalAmount: e.originalTotalAmount,
         creatorUserId: e.creatorUserId,
-        creatorName: isMine ? 'You' : displayName,
+        creatorName: isMine ? "You" : displayName,
         isMine,
         canEdit: isMine,
         isAutoSettled: Boolean(e.isAutoSettled),
-        EntryCreator: e.EntryCreator || (isMine ? (currentUser?.fullName || 'You') : displayName),
+        entryCreator: e.entryCreator || (isMine ? currentUser?.fullName || "You" : displayName),
         fromReceive: e.fromReceive || e.fromName || e.forFromName,
         fromName: e.fromReceive || e.fromName || e.forFromName,
-        forName: e.EntryCreator || e.forName || (isMine ? (currentUser?.fullName || 'You') : displayName),
+        forName: e.entryCreator || e.forName || (isMine ? currentUser?.fullName || "You" : displayName),
         forFromName: e.fromReceive || e.fromName || e.forFromName,
-        description: e.description || '',
+        description: e.description || "",
         createdAt: e.createdAt,
       };
     });
@@ -1482,28 +1359,28 @@ const getMemberEntriesDetail = async (req, res) => {
       const isMine = !p.creatorUserId || String(p.creatorUserId) === String(currentUserId);
       return {
         _id: p._id,
-        direction: 'To Pay',
-        directionType: 'pay',
-        type: p.type || (['Expense', 'Loan', 'Split'].includes(p.status) ? p.status : 'Expense'),
+        direction: "To Pay",
+        directionType: "pay",
+        type: p.type || (["Expense", "Loan", "Split"].includes(p.status) ? p.status : "Expense"),
         amount: Math.trunc(p.amount || 0),
         date: p.date,
         time: p.time,
-        paymentStatus: p.paymentStatus || 'Pending',
+        paymentStatus: p.paymentStatus || "Pending",
         status: p.status,
         isSplit: Boolean(p.isSplit),
         splitGroupId: p.splitGroupId,
         originalTotalAmount: p.originalTotalAmount,
         creatorUserId: p.creatorUserId,
-        creatorName: isMine ? 'You' : displayName,
+        creatorName: isMine ? "You" : displayName,
         isMine,
         canEdit: isMine,
         isAutoSettled: Boolean(p.isAutoSettled),
-        EntryCreator: p.EntryCreator || (isMine ? (currentUser?.fullName || 'You') : displayName),
+        entryCreator: p.entryCreator || (isMine ? currentUser?.fullName || "You" : displayName),
         toPay: p.toPay || p.forName || p.fromName || p.forFromName,
-        fromName: p.fromName || p.EntryCreator || p.forFromName,
-        forName: p.toPay || p.forName || (isMine ? (currentUser?.fullName || 'You') : displayName),
-        forFromName: p.fromName || p.forFromName || p.EntryCreator,
-        description: p.description || '',
+        fromName: p.fromName || p.entryCreator || p.forFromName,
+        forName: p.toPay || p.forName || (isMine ? currentUser?.fullName || "You" : displayName),
+        forFromName: p.fromName || p.forFromName || p.entryCreator,
+        description: p.description || "",
         createdAt: p.createdAt,
       };
     });
@@ -1514,7 +1391,7 @@ const getMemberEntriesDetail = async (req, res) => {
     const inviteDates = currentUser && currentUser.memberInviteDates ? currentUser.memberInviteDates : null;
     let callerInviteDate = null;
     if (inviteDates) {
-      callerInviteDate = typeof inviteDates.get === 'function' ? inviteDates.get(mIdStr) : inviteDates[mIdStr];
+      callerInviteDate = typeof inviteDates.get === "function" ? inviteDates.get(mIdStr) : inviteDates[mIdStr];
     }
     const hasJoined = Boolean(member.hasLoggedIn || member.joinDate);
 
@@ -1527,13 +1404,13 @@ const getMemberEntriesDetail = async (req, res) => {
           rawFullName: member.fullName,
           email: member.email,
           phoneNumber: displayPhone,
-          username: member.username || '',
-          avatarColor: member.avatarColor || '#1976d2',
+          username: member.username || "",
+          avatarColor: member.avatarColor || "#1976d2",
           joinDate: member.joinDate || null,
           lastInviteSentAt: callerInviteDate || null,
           inviteSent: Boolean(callerInviteDate),
           hasJoined,
-          role: member.role || 'Member',
+          role: member.role || "Member",
         },
         stats: {
           pendingReceiveAmount: Math.trunc(pendingReceiveAmount),
