@@ -466,6 +466,7 @@ const createEntry = async (req, res) => {
 
       await ForSelf.create({
         userId: req.user._id,
+        creatorName: req.user.fullName || "Deep Bhimani",
         fromName: req.user.fullName || "Deep Bhimani",
         type: "Expense",
         amount: myAmount,

@@ -11,6 +11,7 @@ const getForSelfEntries = async (req, res) => {
       type,
       status,
       paymentStatus,
+      creatorName,
       fromName,
       forFromName,
       name,
@@ -70,12 +71,13 @@ const getForSelfEntries = async (req, res) => {
       });
     }
 
-    // 3. Member / From / ForFrom Name
-    const targetName = fromName || forFromName || name;
+    // 3. Member / Creator / From / ForFrom Name
+    const targetName = creatorName || fromName || forFromName || name;
     if (targetName && targetName.trim()) {
       const cleanName = targetName.trim().replace(/[-[\]{}()*+?.,\\^$|#\s]/g, "\\$&");
       andConditions.push({
         $or: [
+          { creatorName: { $regex: cleanName, $options: "i" } },
           { fromName: { $regex: cleanName, $options: "i" } },
           { forFromName: { $regex: cleanName, $options: "i" } },
         ],
@@ -87,6 +89,7 @@ const getForSelfEntries = async (req, res) => {
       const s = search.trim().replace(/[-[\]{}()*+?.,\\^$|#\s]/g, "\\$&");
       andConditions.push({
         $or: [
+          { creatorName: { $regex: s, $options: "i" } },
           { fromName: { $regex: s, $options: "i" } },
           { forFromName: { $regex: s, $options: "i" } },
           { description: { $regex: s, $options: "i" } },
@@ -135,9 +138,10 @@ const getForSelfEntries = async (req, res) => {
 
     const formattedEntries = entries.map((e) => {
       const obj = e.toObject ? e.toObject({ virtuals: true }) : { ...e };
-      const resolvedName = obj.fromName || obj.forFromName || "Myself (You)";
+      const resolvedName = obj.creatorName || obj.fromName || obj.forFromName || "Deep Bhimani";
       return {
         ...obj,
+        creatorName: resolvedName,
         fromName: resolvedName,
         forFromName: resolvedName,
       };
@@ -162,13 +166,12 @@ const getForSelfEntries = async (req, res) => {
 // @route   POST /api/for-self
 const createForSelfEntry = async (req, res) => {
   try {
-    const { fromName, forFromName, type, status, paymentStatus, amount, date, time, description } = req.body;
-    const creatorName = (req.user && req.user.fullName) || "Deep Bhimani";
-    const resolvedFromName = (fromName && fromName.trim() && !/myself/i.test(fromName))
-      ? fromName.trim()
-      : (forFromName && forFromName.trim() && !/myself/i.test(forFromName))
-        ? forFromName.trim()
-        : creatorName;
+    const { creatorName, fromName, forFromName, type, status, paymentStatus, amount, date, time, description } = req.body;
+    const defaultCreator = (req.user && req.user.fullName) || "Deep Bhimani";
+    const resolvedFromName = (creatorName && creatorName.trim())
+      || (fromName && fromName.trim() && !/myself/i.test(fromName) ? fromName.trim() : null)
+      || (forFromName && forFromName.trim() && !/myself/i.test(forFromName) ? forFromName.trim() : null)
+      || defaultCreator;
 
     const entryType = type || status || "Expense";
     const parsedAmount = Math.trunc(Number(amount));
@@ -182,6 +185,7 @@ const createForSelfEntry = async (req, res) => {
 
     const newEntry = await ForSelf.create({
       userId: req.user._id,
+      creatorName: resolvedFromName,
       fromName: resolvedFromName,
       forFromName: resolvedFromName,
       type: entryType,
@@ -224,8 +228,8 @@ const createForSelfEntry = async (req, res) => {
 // @route   PUT /api/for-self/:id
 const updateForSelfEntry = async (req, res) => {
   try {
-    const { fromName, forFromName, type, status, paymentStatus, amount, totalAmount, date, time, description } = req.body;
-    const resolvedFromName = fromName !== undefined ? fromName : forFromName;
+    const { creatorName, fromName, forFromName, type, status, paymentStatus, amount, totalAmount, date, time, description } = req.body;
+    const resolvedFromName = creatorName !== undefined ? creatorName : (fromName !== undefined ? fromName : forFromName);
 
     const entry = await ForSelf.findOne({ _id: req.params.id, userId: req.user._id });
     if (!entry) {
@@ -264,7 +268,8 @@ const updateForSelfEntry = async (req, res) => {
 
     // Normal non-split entry update
     if (resolvedFromName !== undefined) {
-      const nameVal = resolvedFromName.trim() || "Myself (You)";
+      const nameVal = resolvedFromName.trim() || (req.user && req.user.fullName) || "Deep Bhimani";
+      entry.creatorName = nameVal;
       entry.fromName = nameVal;
       entry.forFromName = nameVal;
     }

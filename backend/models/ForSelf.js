@@ -8,7 +8,7 @@ const forSelfSchema = new mongoose.Schema(
       index: true,
       default: null,
     },
-    fromName: {
+    creatorName: {
       type: String,
       trim: true,
       default: "Myself (You)",
@@ -78,10 +78,25 @@ const forSelfSchema = new mongoose.Schema(
   { timestamps: true, toJSON: { virtuals: true }, toObject: { virtuals: true } }
 );
 
-forSelfSchema.virtual("forFromName").get(function () {
-  return this.fromName;
+forSelfSchema.virtual("fromName").get(function () {
+  return this.creatorName;
 }).set(function (v) {
-  this.fromName = v;
+  this.creatorName = v;
+});
+
+forSelfSchema.virtual("forFromName").get(function () {
+  return this.creatorName;
+}).set(function (v) {
+  this.creatorName = v;
+});
+
+forSelfSchema.pre("validate", function () {
+  if (!this.creatorName && this.fromName) {
+    this.creatorName = this.fromName;
+  }
+  if (!this.creatorName && this.forFromName) {
+    this.creatorName = this.forFromName;
+  }
 });
 
 module.exports = mongoose.model("ForSelf", forSelfSchema, "for-self");

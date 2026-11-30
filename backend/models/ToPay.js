@@ -106,6 +106,15 @@ const toPaySchema = new mongoose.Schema(
 );
 
 toPaySchema
+  .virtual("EntryCreator")
+  .get(function () {
+    return this.entryCreator;
+  })
+  .set(function (v) {
+    this.entryCreator = v;
+  });
+
+toPaySchema
   .virtual("forFromName")
   .get(function () {
     return this.fromName || this.entryCreator || this.toPay;

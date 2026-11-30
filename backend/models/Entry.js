@@ -106,6 +106,15 @@ const entrySchema = new mongoose.Schema(
 );
 
 entrySchema
+  .virtual("EntryCreator")
+  .get(function () {
+    return this.entryCreator;
+  })
+  .set(function (v) {
+    this.entryCreator = v;
+  });
+
+entrySchema
   .virtual("forFromName")
   .get(function () {
     return this.fromName || this.fromReceive || this.entryCreator;
