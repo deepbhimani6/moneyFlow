@@ -564,6 +564,42 @@ const updateMember = async (req, res) => {
   }
 };
 
+const getCustomMapValue = (mapOrObj, key) => {
+  if (!mapOrObj) return null;
+  return typeof mapOrObj.get === 'function' ? mapOrObj.get(key) : mapOrObj[key];
+};
+
+const buildMemberEntryNameConditions = (member, customName) => {
+  const escapedName = (member.fullName || '').replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&');
+  const conditions = [
+    { memberId: member._id },
+    { memberId: member._id.toString() },
+  ];
+  if (escapedName) {
+    conditions.push({ forFromName: { $regex: new RegExp(`^\\s*${escapedName}\\s*$`, 'i') } });
+  }
+  if (customName) {
+    const escapedCustom = customName.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&');
+    conditions.push({ forFromName: { $regex: new RegExp(`^\\s*${escapedCustom}\\s*$`, 'i') } });
+  }
+  if (member.username) {
+    const escapedUsername = member.username.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&');
+    conditions.push({ forFromName: { $regex: new RegExp(`^\\s*${escapedUsername}\\s*$`, 'i') } });
+  }
+  return conditions;
+};
+
+const buildUserScopedMemberEntryQuery = (reqUserId, currentUser, member) => {
+  const customName = getCustomMapValue(currentUser?.memberCustomNames, member._id.toString());
+  return {
+    query: {
+      userId: { $in: [reqUserId, reqUserId.toString()] },
+      $or: buildMemberEntryNameConditions(member, customName),
+    },
+    customName,
+  };
+};
+
 // @desc    Get summary of member's entries before deletion
 // @route   GET /api/members/:id/entries-summary
 const getMemberEntriesSummary = async (req, res) => {
@@ -574,50 +610,22 @@ const getMemberEntriesSummary = async (req, res) => {
     }
 
     const currentUser = await getOrSyncCurrentUser(req.user);
-    const mIdStr = member._id.toString();
-    const customName = currentUser && currentUser.memberCustomNames
-      ? (typeof currentUser.memberCustomNames.get === 'function'
-          ? currentUser.memberCustomNames.get(mIdStr)
-          : currentUser.memberCustomNames[mIdStr])
-      : null;
-
-    const escapedName = member.fullName.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&');
-    const nameConditions = [
-      { memberId: member._id },
-      { memberId: member._id.toString() },
-      { forFromName: { $regex: new RegExp(`^\\s*${escapedName}\\s*$`, 'i') } },
-    ];
-    if (customName) {
-      const escapedCustom = customName.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&');
-      nameConditions.push({ forFromName: { $regex: new RegExp(`^\\s*${escapedCustom}\\s*$`, 'i') } });
-    }
-    if (member.username) {
-      const escapedUsername = member.username.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&');
-      nameConditions.push({ forFromName: { $regex: new RegExp(`^\\s*${escapedUsername}\\s*$`, 'i') } });
-    }
-
-    const entryQuery = {
-      $or: [
-        {
-          userId: { $in: [req.user._id, req.user._id.toString()] },
-          $or: nameConditions,
-        },
-        {
-          userId: { $in: [member._id, member._id.toString()] },
-          $or: [
-            { memberId: { $in: [req.user._id, req.user._id.toString()] } },
-            { forFromName: { $regex: new RegExp(`^\\s*${(req.user.fullName || '').replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&')}\\s*$`, 'i') } },
-          ],
-        },
-      ],
-    };
+    const { query: entryQuery, customName } = buildUserScopedMemberEntryQuery(
+      req.user._id,
+      currentUser,
+      member
+    );
 
     const [receiveEntries, toPayEntries] = await Promise.all([
       Entry.find(entryQuery).sort({ date: -1, time: -1 }),
       ToPay.find(entryQuery).sort({ date: -1, time: -1 }),
     ]);
 
-    const allEntries = [...receiveEntries, ...toPayEntries];
+    const allEntries = [...receiveEntries, ...toPayEntries].sort((a, b) => {
+      const dateCompare = (b.date || '').localeCompare(a.date || '');
+      if (dateCompare !== 0) return dateCompare;
+      return (b.time || '').localeCompare(a.time || '');
+    });
     const totalAmount = allEntries.reduce((acc, curr) => acc + (curr.amount || 0), 0);
 
     res.json({
@@ -649,38 +657,29 @@ const getBulkMembersEntriesSummary = async (req, res) => {
     }
 
     const members = await Member.find({ _id: { $in: ids } });
-    const currentUser = await getOrSyncCurrentUser(req.user);
-    const names = members.map((m) => m.fullName);
-    const escapedNames = names.map((n) => n.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&'));
-
-    const allQueryConditions = [
-      { memberId: { $in: ids } },
-      ...names.map((n) => ({ forFromName: { $regex: new RegExp(`^\\s*${n.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&')}\\s*$`, 'i') } })),
-    ];
-    if (currentUser?.memberCustomNames) {
-      ids.forEach((id) => {
-        const cName = typeof currentUser.memberCustomNames.get === 'function'
-          ? currentUser.memberCustomNames.get(id.toString())
-          : currentUser.memberCustomNames[id.toString()];
-        if (cName) {
-          allQueryConditions.push({
-            forFromName: { $regex: new RegExp(`^\\s*${cName.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&')}\\s*$`, 'i') },
-          });
-        }
+    if (members.length === 0) {
+      return res.json({
+        success: true,
+        data: {
+          memberCount: 0,
+          hasEntries: false,
+          entryCount: 0,
+          totalAmount: 0,
+          memberSummary: [],
+        },
       });
     }
 
+    const currentUser = await getOrSyncCurrentUser(req.user);
+
+    const allQueryConditions = members.flatMap((m) => {
+      const cName = getCustomMapValue(currentUser?.memberCustomNames, m._id.toString());
+      return buildMemberEntryNameConditions(m, cName);
+    });
+
     const entryQuery = {
-      $or: [
-        {
-          userId: { $in: [req.user._id, req.user._id.toString()] },
-          $or: allQueryConditions,
-        },
-        {
-          userId: { $in: ids },
-          memberId: { $in: [req.user._id, req.user._id.toString()] },
-        },
-      ],
+      userId: { $in: [req.user._id, req.user._id.toString()] },
+      $or: allQueryConditions,
     };
 
     const [receiveEntries, toPayEntries] = await Promise.all([
@@ -692,19 +691,20 @@ const getBulkMembersEntriesSummary = async (req, res) => {
     const totalAmount = allEntries.reduce((acc, curr) => acc + (curr.amount || 0), 0);
 
     const memberSummary = members.map((m) => {
-      const esc = m.fullName.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&');
-      const reg = new RegExp(`^${esc}$`, 'i');
-      const mCust = currentUser?.memberCustomNames?.get
-        ? currentUser.memberCustomNames.get(m._id.toString())
-        : null;
-      const mCustReg = mCust ? new RegExp(`^${mCust.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&')}$`, 'i') : null;
+      const mIdStr = m._id.toString();
+      const mOrigName = (m.fullName || '').toLowerCase().trim();
+      const cName = getCustomMapValue(currentUser?.memberCustomNames, mIdStr);
+      const mCustName = (cName || '').toLowerCase().trim();
+      const mUser = (m.username || '').toLowerCase().trim();
 
-      const mEntries = allEntries.filter(
-        (e) => String(e.memberId) === String(m._id) || reg.test(e.forFromName) || (mCustReg && mCustReg.test(e.forFromName))
-      );
+      const mEntries = allEntries.filter((e) => {
+        if (e.memberId && String(e.memberId) === mIdStr) return true;
+        const fn = (e.forFromName || '').toLowerCase().trim();
+        return (mOrigName && fn === mOrigName) || (mCustName && fn === mCustName) || (mUser && fn === mUser);
+      });
       return {
         _id: m._id,
-        fullName: mCust || m.fullName,
+        fullName: cName || m.fullName,
         count: mEntries.length,
         totalAmount: Math.trunc(mEntries.reduce((a, c) => a + (c.amount || 0), 0)),
       };
@@ -751,43 +751,11 @@ const deleteMember = async (req, res) => {
 
     // 2. Prevent deletion if this member has any existing entries (in Entry or ToPay)
     const currentUser = await getOrSyncCurrentUser(req.user);
-    const mIdStr = member._id.toString();
-    const customName = currentUser && currentUser.memberCustomNames
-      ? (typeof currentUser.memberCustomNames.get === 'function'
-          ? currentUser.memberCustomNames.get(mIdStr)
-          : currentUser.memberCustomNames[mIdStr])
-      : null;
-
-    const escapedName = member.fullName.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&');
-    const nameConditions = [
-      { memberId: member._id },
-      { memberId: member._id.toString() },
-      { forFromName: { $regex: new RegExp(`^\\s*${escapedName}\\s*$`, 'i') } },
-    ];
-    if (customName) {
-      const escapedCustom = customName.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&');
-      nameConditions.push({ forFromName: { $regex: new RegExp(`^\\s*${escapedCustom}\\s*$`, 'i') } });
-    }
-    if (member.username) {
-      const escapedUsername = member.username.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&');
-      nameConditions.push({ forFromName: { $regex: new RegExp(`^\\s*${escapedUsername}\\s*$`, 'i') } });
-    }
-
-    const checkQuery = {
-      $or: [
-        {
-          userId: { $in: [req.user._id, req.user._id.toString()] },
-          $or: nameConditions,
-        },
-        {
-          userId: { $in: [member._id, member._id.toString()] },
-          $or: [
-            { memberId: { $in: [req.user._id, req.user._id.toString()] } },
-            { forFromName: { $regex: new RegExp(`^\\s*${(req.user.fullName || '').replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&')}\\s*$`, 'i') } },
-          ],
-        },
-      ],
-    };
+    const { query: checkQuery, customName } = buildUserScopedMemberEntryQuery(
+      req.user._id,
+      currentUser,
+      member
+    );
 
     const [hasReceive, hasPay] = await Promise.all([
       Entry.exists(checkQuery),
@@ -849,33 +817,11 @@ const bulkDeleteMembers = async (req, res) => {
     const safeToDeleteIds = [];
 
     for (const m of members) {
-      const escName = m.fullName.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&');
-      const custName = currentUser?.memberCustomNames?.get
-        ? currentUser.memberCustomNames.get(m._id.toString())
-        : null;
-      const orConds = [
-        { memberId: m._id },
-        { memberId: m._id.toString() },
-        { forFromName: { $regex: new RegExp(`^\\s*${escName}\\s*$`, 'i') } },
-      ];
-      if (custName) {
-        orConds.push({ forFromName: { $regex: new RegExp(`^\\s*${custName.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&')}\\s*$`, 'i') } });
-      }
-      if (m.username) {
-        orConds.push({ forFromName: { $regex: new RegExp(`^\\s*${m.username.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&')}\\s*$`, 'i') } });
-      }
-      const q = {
-        $or: [
-          {
-            userId: { $in: [req.user._id, req.user._id.toString()] },
-            $or: orConds,
-          },
-          {
-            userId: { $in: [m._id, m._id.toString()] },
-            memberId: { $in: [req.user._id, req.user._id.toString()] },
-          },
-        ],
-      };
+      const { query: q, customName: custName } = buildUserScopedMemberEntryQuery(
+        req.user._id,
+        currentUser,
+        m
+      );
       const [rExists, pExists] = await Promise.all([Entry.exists(q), ToPay.exists(q)]);
       if (rExists || pExists) {
         membersWithEntries.push(custName || m.fullName);
