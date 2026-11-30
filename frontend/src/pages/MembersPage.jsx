@@ -253,9 +253,11 @@ const MembersPage = () => {
       return;
     }
 
-    const memberHasEntries =
-      (Number(member?.pendingReceiveAmount) || 0) > 0 ||
-      (Number(member?.pendingPayAmount) || 0) > 0;
+    const rec = Number(member?.pendingReceiveAmount) || 0;
+    const pay = Number(member?.pendingPayAmount) || 0;
+    const netUnsettled = Math.abs(rec - pay);
+    const memberHasEntries = netUnsettled > 0;
+    const initialSettledType = rec >= pay ? "Final Receive" : "Final Pay";
 
     setSingleDeleteState({
       open: true,
@@ -265,7 +267,8 @@ const MembersPage = () => {
         ? {
             hasEntries: true,
             entryCount: 1,
-            totalAmount: (member.pendingReceiveAmount || 0) + (member.pendingPayAmount || 0),
+            totalAmount: netUnsettled,
+            settledType: initialSettledType,
             entries: [],
           }
         : null,
@@ -287,10 +290,11 @@ const MembersPage = () => {
             ? {
                 hasEntries: true,
                 entryCount: 1,
-                totalAmount: (member.pendingReceiveAmount || 0) + (member.pendingPayAmount || 0),
+                totalAmount: netUnsettled,
+                settledType: initialSettledType,
                 entries: [],
               }
-            : { hasEntries: false, entryCount: 0, totalAmount: 0, entries: [] },
+            : { hasEntries: false, entryCount: 0, totalAmount: 0, settledType: "Settled", entries: [] },
         }));
       }
     } catch (err) {
@@ -302,10 +306,11 @@ const MembersPage = () => {
           ? {
               hasEntries: true,
               entryCount: 1,
-              totalAmount: (member.pendingReceiveAmount || 0) + (member.pendingPayAmount || 0),
+              totalAmount: netUnsettled,
+              settledType: initialSettledType,
               entries: [],
             }
-          : { hasEntries: false, entryCount: 0, totalAmount: 0, entries: [] },
+          : { hasEntries: false, entryCount: 0, totalAmount: 0, settledType: "Settled", entries: [] },
       }));
     }
   };
@@ -313,15 +318,17 @@ const MembersPage = () => {
   // Confirm delete single member (hard blocked if member has unsettled entries)
   const handleConfirmSingleDelete = async () => {
     if (!singleDeleteState.member) return;
-    const memberHasEntries =
-      singleDeleteState.summary?.hasEntries ||
-      (Number(singleDeleteState.member?.pendingReceiveAmount) || 0) > 0 ||
-      (Number(singleDeleteState.member?.pendingPayAmount) || 0) > 0;
+    const rec = Number(singleDeleteState.member?.pendingReceiveAmount) || 0;
+    const pay = Number(singleDeleteState.member?.pendingPayAmount) || 0;
+    const netUnsettled = Math.abs(rec - pay);
+    const memberHasEntries = singleDeleteState.summary
+      ? Boolean(singleDeleteState.summary.hasEntries)
+      : netUnsettled > 0;
 
     if (memberHasEntries) {
       setSnackbar({
         open: true,
-        message: "Cannot delete member because they have unsettled entries. Please settle or delete all their pending entries first.",
+        message: "Cannot delete member because they have an unsettled balance. Please settle or delete their pending entries first.",
         severity: "error",
       });
       return;
@@ -369,11 +376,11 @@ const MembersPage = () => {
       return;
     }
 
-    const anySelectedHasEntries = selectedMembers.some(
-      (m) =>
-        (Number(m.pendingReceiveAmount) || 0) > 0 ||
-        (Number(m.pendingPayAmount) || 0) > 0
-    );
+    const anySelectedHasEntries = selectedMembers.some((m) => {
+      const rec = Number(m.pendingReceiveAmount) || 0;
+      const pay = Number(m.pendingPayAmount) || 0;
+      return Math.abs(rec - pay) > 0;
+    });
 
     setBulkDeleteState({
       open: true,
@@ -382,13 +389,24 @@ const MembersPage = () => {
         ? {
             hasEntries: true,
             entryCount: 1,
-            totalAmount: selectedMembers.reduce((acc, m) => acc + (Number(m.pendingReceiveAmount) || 0) + (Number(m.pendingPayAmount) || 0), 0),
-            memberSummary: selectedMembers.map((m) => ({
-              _id: m._id,
-              fullName: m.fullName,
-              count: ((Number(m.pendingReceiveAmount) || 0) + (Number(m.pendingPayAmount) || 0)) > 0 ? 1 : 0,
-              totalAmount: (m.pendingReceiveAmount || 0) + (m.pendingPayAmount || 0),
-            })),
+            totalAmount: selectedMembers.reduce((acc, m) => {
+              const rec = Number(m.pendingReceiveAmount) || 0;
+              const pay = Number(m.pendingPayAmount) || 0;
+              return acc + Math.abs(rec - pay);
+            }, 0),
+            memberSummary: selectedMembers.map((m) => {
+              const rec = Number(m.pendingReceiveAmount) || 0;
+              const pay = Number(m.pendingPayAmount) || 0;
+              const netDiff = rec - pay;
+              const netAmount = Math.abs(netDiff);
+              return {
+                _id: m._id,
+                fullName: m.fullName,
+                count: netAmount > 0 ? 1 : 0,
+                totalAmount: netAmount,
+                settledType: netDiff > 0 ? "Final Receive" : "Final Pay",
+              };
+            }),
           }
         : null,
     });
@@ -577,8 +595,10 @@ const MembersPage = () => {
   const singleDeleteHasEntries = singleDeleteState.summary
     ? Boolean(singleDeleteState.summary.hasEntries)
     : Boolean(
-        (Number(singleDeleteState.member?.pendingReceiveAmount) || 0) > 0 ||
-          (Number(singleDeleteState.member?.pendingPayAmount) || 0) > 0
+        Math.abs(
+          (Number(singleDeleteState.member?.pendingReceiveAmount) || 0) -
+          (Number(singleDeleteState.member?.pendingPayAmount) || 0)
+        ) > 0
       );
 
   const bulkDeleteHasEntries = bulkDeleteState.summary
@@ -586,8 +606,10 @@ const MembersPage = () => {
     : selectedIds.some((id) => {
         const m = members.find((row) => row._id === id);
         return (
-          (Number(m?.pendingReceiveAmount) || 0) > 0 ||
-          (Number(m?.pendingPayAmount) || 0) > 0
+          Math.abs(
+            (Number(m?.pendingReceiveAmount) || 0) -
+            (Number(m?.pendingPayAmount) || 0)
+          ) > 0
         );
       });
 
@@ -1217,7 +1239,7 @@ const MembersPage = () => {
             <>
               {/* Has unsettled entries: Block deletion alert */}
               <Alert severity="error" sx={{ fontWeight: 500 }}>
-                <strong>Cannot Delete Member:</strong> <strong>{capitalizeName(singleDeleteState.member?.fullName)}</strong> has <strong>{singleDeleteState.summary?.entryCount || 1} unsettled entry/entries</strong>{singleDeleteState.summary?.totalAmount ? ` (totaling ₹ ${formatAmount(singleDeleteState.summary.totalAmount)})` : ''}.
+                <strong>Cannot Delete Member:</strong> <strong>{capitalizeName(singleDeleteState.member?.fullName)}</strong> has <strong>{singleDeleteState.summary?.entryCount || 1} unsettled entry/entries</strong>{singleDeleteState.summary?.totalAmount ? ` (${singleDeleteState.summary?.settledType || "Unsettled"}: ₹ ${formatAmount(singleDeleteState.summary.totalAmount)})` : ''}.
                 <Typography variant="caption" sx={{ display: "block", mt: 0.5 }}>
                   Members with unsettled entries cannot be deleted. Please settle or delete all pending entries first.
                 </Typography>
@@ -1291,8 +1313,8 @@ const MembersPage = () => {
               <Box sx={{ p: 1.5, bgcolor: "#f8fafc", borderRadius: 2, border: "1px solid #e2e8f0" }}>
                 <Typography variant="body2" color="text.secondary">
                   {(singleDeleteState.summary?.settledEntriesCount || 0) > 0
-                    ? <>✓ All <strong>{singleDeleteState.summary.settledEntriesCount} entries</strong> for this member are settled (Pending Receive &amp; Pay are ₹ 0).</>
-                    : <>✓ This member has <strong>no unsettled entries</strong>.</>}
+                    ? <>✓ All <strong>{singleDeleteState.summary.settledEntriesCount} entries</strong> for this member are settled (Pending Receive &amp; Pay are ₹ 0 / equal).</>
+                    : <>✓ This member has <strong>no unsettled entries</strong> (Pending Receive &amp; Pay are ₹ 0 / equal).</>}
                 </Typography>
               </Box>
               <Typography variant="caption" color="text.secondary">
@@ -1367,7 +1389,7 @@ const MembersPage = () => {
             <>
               {/* Has unsettled entries: Block bulk deletion alert */}
               <Alert severity="error" sx={{ fontWeight: 500 }}>
-                <strong>Cannot Delete Members:</strong> One or more selected members have <strong>{bulkDeleteState.summary?.entryCount || 1} unsettled entry/entries</strong>{bulkDeleteState.summary?.totalAmount ? ` (totaling ₹ ${formatAmount(bulkDeleteState.summary.totalAmount)})` : ''}.
+                <strong>Cannot Delete Members:</strong> One or more selected members have <strong>{bulkDeleteState.summary?.entryCount || 1} unsettled entry/entries</strong>{bulkDeleteState.summary?.totalAmount ? ` (unsettled total: ₹ ${formatAmount(bulkDeleteState.summary.totalAmount)})` : ''}.
                 <Typography variant="caption" sx={{ display: "block", mt: 0.5 }}>
                   Members with unsettled entries cannot be deleted. Please settle or delete their pending entries first.
                 </Typography>
@@ -1408,7 +1430,7 @@ const MembersPage = () => {
                           {capitalizeName(m.fullName)}
                         </Typography>
                         <Typography variant="body2" sx={{ fontWeight: 600, color: m.count > 0 ? "error.main" : "text.secondary" }}>
-                          {m.count > 0 ? `${m.count} unsettled (₹ ${formatAmount(m.totalAmount)})` : "Settled / No pending"}
+                          {m.count > 0 ? `${m.count} unsettled (${m.settledType || "Unsettled"}: ₹ ${formatAmount(m.totalAmount)})` : "Settled / No pending"}
                         </Typography>
                       </Box>
                     ))}
@@ -1428,7 +1450,7 @@ const MembersPage = () => {
               </Typography>
               <Box sx={{ p: 1.5, bgcolor: "#f8fafc", borderRadius: 2, border: "1px solid #e2e8f0" }}>
                 <Typography variant="body2" color="text.secondary">
-                  ✓ Selected members have <strong>no unsettled entries</strong> (Pending Receive &amp; Pay are ₹ 0).
+                  ✓ Selected members have <strong>no unsettled entries</strong> (Pending Receive &amp; Pay are ₹ 0 / equal).
                 </Typography>
               </Box>
               <Typography variant="caption" color="text.secondary">

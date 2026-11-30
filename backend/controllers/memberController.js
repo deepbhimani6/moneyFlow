@@ -2,6 +2,7 @@ const Member = require('../models/Member');
 const Entry = require('../models/Entry');
 const ToPay = require('../models/ToPay');
 const Profile = require('../models/Profile');
+const Notification = require('../models/Notification');
 const { sendInviteEmail } = require('../utils/email');
 const { capitalizeName } = require('../utils/formatters');
 
@@ -228,78 +229,87 @@ const getMembers = async (req, res) => {
     const customPhones = currentUser && currentUser.memberCustomPhoneNumbers ? currentUser.memberCustomPhoneNumbers : null;
     const inviteDates = currentUser && currentUser.memberInviteDates ? currentUser.memberInviteDates : null;
 
-    const formattedMembers = members.map((m) => {
-      const mObj = m.toObject ? m.toObject() : { ...m };
-      const mIdStr = m._id.toString();
+    const formattedMembers = await Promise.all(
+      members.map(async (m) => {
+        const mObj = m.toObject ? m.toObject() : { ...m };
+        const mIdStr = m._id.toString();
 
-      // 1. Name preservation: caller's custom member name ("without only name")
-      let customName = null;
-      if (customNames) {
-        customName = typeof customNames.get === 'function'
-          ? customNames.get(mIdStr)
-          : customNames[mIdStr];
-      }
-      if (customName !== undefined && customName !== null) {
-        mObj.fullName = capitalizeName(customName);
-      } else {
-        mObj.fullName = capitalizeName(mObj.fullName);
-      }
+        // 1. Name preservation: caller's custom member name ("without only name")
+        let customName = null;
+        if (customNames) {
+          customName = typeof customNames.get === 'function'
+            ? customNames.get(mIdStr)
+            : customNames[mIdStr];
+        }
+        if (customName !== undefined && customName !== null) {
+          mObj.fullName = capitalizeName(customName);
+        } else {
+          mObj.fullName = capitalizeName(mObj.fullName);
+        }
 
-      // 1b. Phone preservation: caller's custom member phone number for their own list
-      let customPhone = null;
-      if (customPhones) {
-        customPhone = typeof customPhones.get === 'function'
-          ? customPhones.get(mIdStr)
-          : customPhones[mIdStr];
-      }
-      if (customPhone !== undefined && customPhone !== null) {
-        mObj.phoneNumber = customPhone;
-      }
+        // 1b. Phone preservation: caller's custom member phone number for their own list
+        let customPhone = null;
+        if (customPhones) {
+          customPhone = typeof customPhones.get === 'function'
+            ? customPhones.get(mIdStr)
+            : customPhones[mIdStr];
+        }
+        if (customPhone !== undefined && customPhone !== null) {
+          mObj.phoneNumber = customPhone;
+        }
 
-      // 2. Invite Date: only show if the CURRENT USER actually invited this member in this relationship
-      let callerInviteDate = null;
-      if (inviteDates) {
-        callerInviteDate = typeof inviteDates.get === 'function'
-          ? inviteDates.get(mIdStr)
-          : inviteDates[mIdStr];
-      }
+        // 2. Invite Date: only show if the CURRENT USER actually invited this member in this relationship
+        let callerInviteDate = null;
+        if (inviteDates) {
+          callerInviteDate = typeof inviteDates.get === 'function'
+            ? inviteDates.get(mIdStr)
+            : inviteDates[mIdStr];
+        }
 
-      if (callerInviteDate) {
-        mObj.lastInviteSentAt = callerInviteDate;
-        mObj.inviteSent = true;
-      } else {
-        // Current user did NOT send an invite to this member -> do not show invite date
-        mObj.lastInviteSentAt = null;
-        mObj.inviteSent = false;
-      }
+        if (callerInviteDate) {
+          mObj.lastInviteSentAt = callerInviteDate;
+          mObj.inviteSent = true;
+        } else {
+          // Current user did NOT send an invite to this member -> do not show invite date
+          mObj.lastInviteSentAt = null;
+          mObj.inviteSent = false;
+        }
 
-      // 3. Compute Pending to Receive & Pending to Pay amounts for this member
-      const mOrigName = (m.fullName || '').toLowerCase().trim();
-      const mCustName = (customName || '').toLowerCase().trim();
+        // 3. Compute Pending to Receive & Pending to Pay amounts for this member
+        const mOrigName = (m.fullName || '').toLowerCase().trim();
+        const mCustName = (customName || '').toLowerCase().trim();
 
-      const isMatch = (e) => {
-        if (e.memberId && String(e.memberId) === mIdStr) return true;
-        const fn = (e.forFromName || '').toLowerCase().trim();
-        return (mOrigName && fn === mOrigName) || (mCustName && fn === mCustName);
-      };
+        const isMatch = (e) => {
+          if (e.memberId && String(e.memberId) === mIdStr) return true;
+          const fn = (e.forFromName || '').toLowerCase().trim();
+          return (mOrigName && fn === mOrigName) || (mCustName && fn === mCustName);
+        };
 
-      const mReceiveEntries = userReceiveEntries.filter(isMatch);
-      const mPayEntries = userPayEntries.filter(isMatch);
+        const mReceiveEntries = userReceiveEntries.filter(isMatch);
+        const mPayEntries = userPayEntries.filter(isMatch);
 
-      const pendingReceiveAmount = mReceiveEntries
-        .filter((e) => (e.paymentStatus || 'Pending') === 'Pending' && e.type !== 'Add Balance')
-        .reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
+        let pendingReceiveAmount = mReceiveEntries
+          .filter((e) => (e.paymentStatus || 'Pending') === 'Pending' && e.type !== 'Add Balance')
+          .reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
 
-      const pendingPayAmount = mPayEntries
-        .filter((e) => (e.paymentStatus || 'Pending') === 'Pending' && e.type !== 'Add Balance')
-        .reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
+        let pendingPayAmount = mPayEntries
+          .filter((e) => (e.paymentStatus || 'Pending') === 'Pending' && e.type !== 'Add Balance')
+          .reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
 
-      mObj.pendingReceiveAmount = Math.trunc(pendingReceiveAmount);
-      mObj.pendingPayAmount = Math.trunc(pendingPayAmount);
-      mObj.totalEntries = mReceiveEntries.length + mPayEntries.length;
+        // Auto-settle if pending receive and pending pay are equal (e.g. ₹ 7,197 == ₹ 7,197)
+        if (pendingReceiveAmount > 0 && Math.abs(pendingReceiveAmount - pendingPayAmount) < 0.01) {
+          await autoSettleMemberEntriesIfBalanced(req.user._id, currentUser, m);
+          pendingReceiveAmount = 0;
+          pendingPayAmount = 0;
+        }
 
-      return mObj;
-    });
+        mObj.pendingReceiveAmount = Math.trunc(pendingReceiveAmount);
+        mObj.pendingPayAmount = Math.trunc(pendingPayAmount);
+        mObj.totalEntries = mReceiveEntries.length + mPayEntries.length;
+
+        return mObj;
+      })
+    );
 
     res.json({ success: true, count: formattedMembers.length, data: formattedMembers });
   } catch (error) {
@@ -672,6 +682,132 @@ const buildUserScopedMemberEntryQuery = (reqUserId, currentUser, member) => {
   };
 };
 
+// Helper to auto-settle reciprocal entries between currentUser and member when pending receive and pending pay are equal
+const autoSettleMemberEntriesIfBalanced = async (reqUserId, currentUser, member) => {
+  if (!reqUserId || !member) return { settled: false, netAmount: 0, settledType: 'Settled' };
+
+  const memberDoc = member._id ? member : await Member.findById(member);
+  if (!memberDoc) return { settled: false, netAmount: 0, settledType: 'Settled' };
+
+  const { query: entryQuery } = buildUserScopedMemberEntryQuery(reqUserId, currentUser, memberDoc);
+
+  const [receiveEntries, payEntries] = await Promise.all([
+    Entry.find({ $and: [entryQuery, UNSETTLED_ENTRY_FILTER] }),
+    ToPay.find({ $and: [entryQuery, UNSETTLED_ENTRY_FILTER] }),
+  ]);
+
+  const pendingReceive = receiveEntries.reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
+  const pendingPay = payEntries.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+
+  const isBalanced = pendingReceive > 0 && Math.abs(pendingReceive - pendingPay) < 0.01;
+
+  if (isBalanced) {
+    const receiveIds = receiveEntries.map((e) => e._id);
+    const payIds = payEntries.map((p) => p._id);
+
+    // 1. Mark currentUser's entries: Entry -> Received, ToPay -> Paid
+    if (receiveIds.length > 0) {
+      await Entry.updateMany(
+        { _id: { $in: receiveIds } },
+        { $set: { paymentStatus: 'Received' } }
+      );
+    }
+    if (payIds.length > 0) {
+      await ToPay.updateMany(
+        { _id: { $in: payIds } },
+        { $set: { paymentStatus: 'Paid' } }
+      );
+    }
+
+    // 2. Sync reciprocal splitGroupId mirrors across both accounts
+    const receiveSplitGroupIds = receiveEntries.map((e) => e.splitGroupId).filter(Boolean);
+    if (receiveSplitGroupIds.length > 0) {
+      await ToPay.updateMany(
+        { splitGroupId: { $in: receiveSplitGroupIds }, userId: { $ne: reqUserId } },
+        { $set: { paymentStatus: 'Paid', status: 'Paid' } }
+      );
+    }
+
+    const paySplitGroupIds = payEntries.map((p) => p.splitGroupId).filter(Boolean);
+    if (paySplitGroupIds.length > 0) {
+      await Entry.updateMany(
+        { splitGroupId: { $in: paySplitGroupIds }, userId: { $ne: reqUserId } },
+        { $set: { paymentStatus: 'Received', status: 'Received' } }
+      );
+    }
+
+    // 3. Sync regular reciprocal entries where other member has a registered account (memberDoc._id)
+    const currentUserName = (currentUser?.fullName || '').trim();
+
+    // Reciprocal for receiveEntries -> other member's ToPay should be Paid
+    for (const reg of receiveEntries.filter((e) => !e.splitGroupId && e.memberId)) {
+      await ToPay.updateMany(
+        { userId: reg.memberId, memberId: reqUserId, amount: reg.amount, date: reg.date },
+        { $set: { paymentStatus: 'Paid', status: 'Paid' } }
+      );
+    }
+    // Direct pending ToPay in other member's account matching reqUserId
+    await ToPay.updateMany(
+      { userId: memberDoc._id, memberId: reqUserId, paymentStatus: 'Pending' },
+      { $set: { paymentStatus: 'Paid', status: 'Paid' } }
+    );
+    if (currentUserName) {
+      const escapedName = currentUserName.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&');
+      await ToPay.updateMany(
+        {
+          userId: memberDoc._id,
+          forFromName: { $regex: new RegExp(`^\\s*${escapedName}\\s*$`, 'i') },
+          paymentStatus: 'Pending',
+        },
+        { $set: { paymentStatus: 'Paid', status: 'Paid' } }
+      );
+    }
+
+    // Reciprocal for payEntries -> other member's Entry should be Received
+    for (const reg of payEntries.filter((p) => !p.splitGroupId && p.memberId)) {
+      await Entry.updateMany(
+        { userId: reg.memberId, memberId: reqUserId, amount: reg.amount, date: reg.date },
+        { $set: { paymentStatus: 'Received', status: 'Received' } }
+      );
+    }
+    // Direct pending Entry in other member's account matching reqUserId
+    await Entry.updateMany(
+      { userId: memberDoc._id, memberId: reqUserId, paymentStatus: 'Pending' },
+      { $set: { paymentStatus: 'Received', status: 'Received' } }
+    );
+    if (currentUserName) {
+      const escapedName = currentUserName.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&');
+      await Entry.updateMany(
+        {
+          userId: memberDoc._id,
+          forFromName: { $regex: new RegExp(`^\\s*${escapedName}\\s*$`, 'i') },
+          paymentStatus: 'Pending',
+        },
+        { $set: { paymentStatus: 'Received', status: 'Received' } }
+      );
+    }
+
+    return {
+      settled: true,
+      pendingReceive: 0,
+      pendingPay: 0,
+      netAmount: 0,
+      settledType: 'Settled',
+      settledCount: receiveEntries.length + payEntries.length,
+    };
+  }
+
+  const netDiff = pendingReceive - pendingPay;
+  const netAmount = Math.trunc(Math.abs(netDiff));
+  return {
+    settled: false,
+    pendingReceive: Math.trunc(pendingReceive),
+    pendingPay: Math.trunc(pendingPay),
+    netAmount,
+    settledType: netDiff > 0 ? 'Final Receive' : netDiff < 0 ? 'Final Pay' : 'Settled',
+  };
+};
+
 // @desc    Get summary of member's unsettled entries before deletion
 // @route   GET /api/members/:id/entries-summary
 const getMemberEntriesSummary = async (req, res) => {
@@ -682,6 +818,10 @@ const getMemberEntriesSummary = async (req, res) => {
     }
 
     const currentUser = await getOrSyncCurrentUser(req.user);
+
+    // 1. Auto-settle if pending receive and pending pay are equal
+    await autoSettleMemberEntriesIfBalanced(req.user._id, currentUser, member);
+
     const { query: entryQuery, customName } = buildUserScopedMemberEntryQuery(
       req.user._id,
       currentUser,
@@ -699,7 +839,18 @@ const getMemberEntriesSummary = async (req, res) => {
       return (b.time || '').localeCompare(a.time || '');
     });
     const unsettledEntries = allEntries.filter(isUnsettledEntry);
-    const totalAmount = unsettledEntries.reduce((acc, curr) => acc + (curr.amount || 0), 0);
+
+    const pendingReceive = receiveEntries
+      .filter(isUnsettledEntry)
+      .reduce((acc, curr) => acc + (curr.amount || 0), 0);
+    const pendingPay = toPayEntries
+      .filter(isUnsettledEntry)
+      .reduce((acc, curr) => acc + (curr.amount || 0), 0);
+
+    const netDiff = pendingReceive - pendingPay;
+    const netUnsettledAmount = Math.trunc(Math.abs(netDiff));
+    const settledType = netDiff > 0 ? 'Final Receive' : netDiff < 0 ? 'Final Pay' : 'Settled';
+    const hasUnsettled = netUnsettledAmount > 0;
 
     res.json({
       success: true,
@@ -709,11 +860,15 @@ const getMemberEntriesSummary = async (req, res) => {
           fullName: customName || member.fullName,
           email: member.email,
         },
-        hasEntries: unsettledEntries.length > 0,
-        entryCount: unsettledEntries.length,
+        hasEntries: hasUnsettled,
+        entryCount: hasUnsettled ? unsettledEntries.length : 0,
         settledEntriesCount: allEntries.length - unsettledEntries.length,
-        totalAmount: Math.trunc(totalAmount),
-        entries: unsettledEntries.slice(0, 10),
+        totalAmount: netUnsettledAmount,
+        netUnsettledAmount,
+        settledType,
+        pendingReceiveAmount: Math.trunc(pendingReceive),
+        pendingPayAmount: Math.trunc(pendingPay),
+        entries: hasUnsettled ? unsettledEntries.slice(0, 10) : [],
       },
     });
   } catch (error) {
@@ -746,6 +901,11 @@ const getBulkMembersEntriesSummary = async (req, res) => {
 
     const currentUser = await getOrSyncCurrentUser(req.user);
 
+    // 1. Auto-settle any balanced members
+    await Promise.all(
+      members.map((m) => autoSettleMemberEntriesIfBalanced(req.user._id, currentUser, m))
+    );
+
     const allQueryConditions = members.flatMap((m) => {
       const cName = getCustomMapValue(currentUser?.memberCustomNames, m._id.toString());
       return buildMemberEntryNameConditions(m, cName);
@@ -761,8 +921,8 @@ const getBulkMembersEntriesSummary = async (req, res) => {
       ToPay.find(entryQuery),
     ]);
 
-    const allEntries = [...receiveEntries, ...toPayEntries].filter(isUnsettledEntry);
-    const totalAmount = allEntries.reduce((acc, curr) => acc + (curr.amount || 0), 0);
+    const unsettledReceive = receiveEntries.filter(isUnsettledEntry);
+    const unsettledPay = toPayEntries.filter(isUnsettledEntry);
 
     const memberSummary = members.map((m) => {
       const mIdStr = m._id.toString();
@@ -771,26 +931,43 @@ const getBulkMembersEntriesSummary = async (req, res) => {
       const mCustName = (cName || '').toLowerCase().trim();
       const mUser = (m.username || '').toLowerCase().trim();
 
-      const mEntries = allEntries.filter((e) => {
+      const isMatch = (e) => {
         if (e.memberId && String(e.memberId) === mIdStr) return true;
         const fn = (e.forFromName || '').toLowerCase().trim();
         return (mOrigName && fn === mOrigName) || (mCustName && fn === mCustName) || (mUser && fn === mUser);
-      });
+      };
+
+      const mRec = unsettledReceive.filter(isMatch);
+      const mPay = unsettledPay.filter(isMatch);
+
+      const recAmt = mRec.reduce((a, c) => a + (c.amount || 0), 0);
+      const payAmt = mPay.reduce((a, c) => a + (c.amount || 0), 0);
+      const netDiff = recAmt - payAmt;
+      const netAmount = Math.trunc(Math.abs(netDiff));
+      const settledType = netDiff > 0 ? 'Final Receive' : netDiff < 0 ? 'Final Pay' : 'Settled';
+      const isUnsettled = netAmount > 0;
+
       return {
         _id: m._id,
         fullName: cName || m.fullName,
-        count: mEntries.length,
-        totalAmount: Math.trunc(mEntries.reduce((a, c) => a + (c.amount || 0), 0)),
+        count: isUnsettled ? (mRec.length + mPay.length) : 0,
+        totalAmount: netAmount,
+        settledType,
+        isUnsettled,
       };
     });
+
+    const unsettledMembers = memberSummary.filter((m) => m.isUnsettled);
+    const totalUnsettledAmount = unsettledMembers.reduce((acc, m) => acc + m.totalAmount, 0);
+    const totalUnsettledEntries = unsettledMembers.reduce((acc, m) => acc + m.count, 0);
 
     res.json({
       success: true,
       data: {
         memberCount: members.length,
-        hasEntries: allEntries.length > 0,
-        entryCount: allEntries.length,
-        totalAmount: Math.trunc(totalAmount),
+        hasEntries: unsettledMembers.length > 0,
+        entryCount: totalUnsettledEntries,
+        totalAmount: totalUnsettledAmount,
         memberSummary,
       },
     });
@@ -821,7 +998,7 @@ const removeMembersFromDirectory = async (currentUser, memberIds) => {
   await currentUser.save();
 };
 
-// @desc    Delete single member (blocked if member has any unsettled entries)
+// @desc    Delete single member (blocked if member has net unsettled balance > 0)
 // @route   DELETE /api/members/:id
 const deleteMember = async (req, res) => {
   try {
@@ -845,31 +1022,25 @@ const deleteMember = async (req, res) => {
       });
     }
 
-    // 2. Prevent deletion if this member has any unsettled/pending entries (in Entry or ToPay)
     const currentUser = await getOrSyncCurrentUser(req.user);
-    const { query: checkQuery, customName } = buildUserScopedMemberEntryQuery(
-      req.user._id,
-      currentUser,
-      member
-    );
-    const unsettledQuery = { $and: [checkQuery, UNSETTLED_ENTRY_FILTER] };
 
-    const [hasReceive, hasPay] = await Promise.all([
-      Entry.exists(unsettledQuery),
-      ToPay.exists(unsettledQuery),
-    ]);
+    // 2. Auto-settle if balanced (pending receive === pending pay)
+    const settleResult = await autoSettleMemberEntriesIfBalanced(req.user._id, currentUser, member);
 
-    if (hasReceive || hasPay) {
+    // 3. Block deletion only if member still has an unsettled balance (netAmount > 0)
+    if (settleResult.netAmount > 0) {
+      const customName = getCustomMapValue(currentUser?.memberCustomNames, member._id.toString());
       return res.status(400).json({
         success: false,
         hasEntries: true,
-        message: `Cannot delete member '${customName || member.fullName}' because they have unsettled entries. Please settle or delete all their pending entries first.`,
+        message: `Cannot delete member '${customName || member.fullName}' because they have an unsettled balance of ₹ ${settleResult.netAmount} (${settleResult.settledType}). Please settle or delete their pending entries first.`,
       });
     }
 
     // Only remove from this specific user's members directory
     await removeMembersFromDirectory(currentUser, [member._id]);
 
+    const customName = getCustomMapValue(currentUser?.memberCustomNames, member._id.toString());
     res.json({
       success: true,
       message: `Member '${customName || member.fullName}' deleted successfully.`,
@@ -880,7 +1051,7 @@ const deleteMember = async (req, res) => {
   }
 };
 
-// @desc    Bulk delete members (blocked if any selected member has unsettled entries)
+// @desc    Bulk delete members (blocked if any selected member has net unsettled balance > 0)
 // @route   POST /api/members/bulk-delete
 const bulkDeleteMembers = async (req, res) => {
   try {
@@ -895,34 +1066,34 @@ const bulkDeleteMembers = async (req, res) => {
     const members = await Member.find({ _id: { $in: validIds } });
     const currentUser = await getOrSyncCurrentUser(req.user);
 
-    // Check which members have unsettled entries
+    // Check which members have unsettled balance after auto-settling balanced entries
     const membersWithEntries = [];
     const safeToDeleteIds = [];
 
     for (const m of members) {
-      const { query: q, customName: custName } = buildUserScopedMemberEntryQuery(
-        req.user._id,
-        currentUser,
-        m
-      );
-      const unsettledQuery = { $and: [q, UNSETTLED_ENTRY_FILTER] };
-      const [rExists, pExists] = await Promise.all([
-        Entry.exists(unsettledQuery),
-        ToPay.exists(unsettledQuery),
-      ]);
-      if (rExists || pExists) {
-        membersWithEntries.push(custName || m.fullName);
+      const settleResult = await autoSettleMemberEntriesIfBalanced(req.user._id, currentUser, m);
+      const custName = getCustomMapValue(currentUser?.memberCustomNames, m._id.toString());
+
+      if (settleResult.netAmount > 0) {
+        membersWithEntries.push({
+          name: custName || m.fullName,
+          netAmount: settleResult.netAmount,
+          settledType: settleResult.settledType,
+        });
       } else {
         safeToDeleteIds.push(String(m._id));
       }
     }
 
     if (membersWithEntries.length > 0) {
+      const namesList = membersWithEntries
+        .map((m) => `${m.name} (${m.settledType}: ₹ ${m.netAmount})`)
+        .join(', ');
       return res.status(400).json({
         success: false,
         hasEntries: true,
         membersWithEntries,
-        message: `Cannot delete member(s) with unsettled entries: ${membersWithEntries.join(', ')}. Please settle or delete their pending entries first.`,
+        message: `Cannot delete member(s) with unsettled balances: ${namesList}. Please settle or delete their pending entries first.`,
       });
     }
 
@@ -1224,7 +1395,7 @@ const getMemberEntriesDetail = async (req, res) => {
     let pendingReceiveAmount = 0;
     for (const e of mReceive) {
       const amt = Number(e.amount) || 0;
-      if ((e.paymentStatus || 'Pending') === 'Pending') {
+      if ((e.paymentStatus || 'Pending') === 'Pending' && e.type !== 'Add Balance') {
         pendingReceiveAmount += amt;
       }
     }
@@ -1232,9 +1403,27 @@ const getMemberEntriesDetail = async (req, res) => {
     let pendingPayAmount = 0;
     for (const p of mPay) {
       const amt = Number(p.amount) || 0;
-      if ((p.paymentStatus || 'Pending') === 'Pending') {
+      if ((p.paymentStatus || 'Pending') === 'Pending' && p.type !== 'Add Balance') {
         pendingPayAmount += amt;
       }
+    }
+
+    if (pendingReceiveAmount > 0 && Math.abs(pendingReceiveAmount - pendingPayAmount) < 0.01) {
+      await autoSettleMemberEntriesIfBalanced(currentUserId, currentUser, member);
+      pendingReceiveAmount = 0;
+      pendingPayAmount = 0;
+      mReceive.forEach((e) => {
+        if ((e.paymentStatus || 'Pending') === 'Pending' && e.type !== 'Add Balance') {
+          e.paymentStatus = 'Received';
+          e.status = 'Received';
+        }
+      });
+      mPay.forEach((p) => {
+        if ((p.paymentStatus || 'Pending') === 'Pending' && p.type !== 'Add Balance') {
+          p.paymentStatus = 'Paid';
+          p.status = 'Paid';
+        }
+      });
     }
 
     const receiveMapped = mReceive.map((e) => {
@@ -1349,4 +1538,5 @@ module.exports = {
   sendInviteToMember,
   bulkInviteMembers,
   checkMemberEmail,
+  autoSettleMemberEntriesIfBalanced,
 };
