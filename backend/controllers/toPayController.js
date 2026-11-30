@@ -4,7 +4,7 @@ const ForSelf = require("../models/ForSelf");
 const Member = require("../models/Member");
 const Notification = require("../models/Notification");
 const crypto = require("crypto");
-const { capitalizeName } = require("../utils/formatters");
+const { capitalizeName, normalizeDateToISO, normalizeTimeTo24h, compareEntriesLatestFirst } = require("../utils/formatters");
 const { sendEntryNotificationEmail } = require("../utils/email");
 const {
   handleAutoSettledEntryDelete,
@@ -164,7 +164,7 @@ const getToPayEntries = async (req, res) => {
         canDelete: isCreator,
         isCreator,
       };
-    });
+    }).sort(compareEntriesLatestFirst);
     res.json({ success: true, count: formatted.length, data: formatted });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
@@ -188,8 +188,8 @@ const createToPayEntry = async (req, res) => {
       return res.status(400).json({ success: false, message: "Please enter a valid amount." });
     }
 
-    const entryDate = date || new Date().toISOString().split("T")[0];
-    const entryTime = time || new Date().toTimeString().split(" ")[0].substring(0, 5);
+    const entryDate = normalizeDateToISO(date) || new Date().toISOString().split("T")[0];
+    const entryTime = normalizeTimeTo24h(time) || new Date().toTimeString().split(" ")[0].substring(0, 5);
 
     // Normalize names to an array
     const nameList = Array.isArray(names) ? names : [names];
@@ -575,8 +575,8 @@ const updateToPayEntry = async (req, res) => {
         const commonUpdate = {
           originalTotalAmount: newTotal,
         };
-        if (date) commonUpdate.date = date;
-        if (time) commonUpdate.time = time;
+        if (date) commonUpdate.date = normalizeDateToISO(date);
+        if (time) commonUpdate.time = normalizeTimeTo24h(time);
         if (description !== undefined) commonUpdate.description = description ? description.trim() : '';
 
         // Update common fields across all linked entries
@@ -669,8 +669,8 @@ const updateToPayEntry = async (req, res) => {
         originalTotalAmount: calculatedTotal,
       };
 
-      if (date) updateData.date = date;
-      if (time) updateData.time = time;
+      if (date) updateData.date = normalizeDateToISO(date);
+      if (time) updateData.time = normalizeTimeTo24h(time);
       if (description !== undefined) updateData.description = description ? description.trim() : '';
 
       // Update group fields across all split members in Entry, ToPay, and ForSelf
@@ -740,8 +740,8 @@ const updateToPayEntry = async (req, res) => {
       entry.amount = Math.trunc(Number(amount));
     }
 
-    if (date) entry.date = date;
-    if (time) entry.time = time;
+    if (date) entry.date = normalizeDateToISO(date);
+    if (time) entry.time = normalizeTimeTo24h(time);
     if (description !== undefined) entry.description = description ? description.trim() : '';
 
     await entry.save();

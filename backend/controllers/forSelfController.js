@@ -1,6 +1,7 @@
 const ForSelf = require("../models/ForSelf");
 const Entry = require("../models/Entry");
 const Notification = require("../models/Notification");
+const { normalizeDateToISO, normalizeTimeTo24h, compareEntriesLatestFirst } = require("../utils/formatters");
 
 // @desc    Get all For Self entries with filtering, search, and summary stats
 // @route   GET /api/for-self
@@ -114,6 +115,7 @@ const getForSelfEntries = async (req, res) => {
 
     const query = andConditions.length > 0 ? { $and: andConditions } : {};
     const entries = await ForSelf.find(query).sort({ date: -1, time: -1, createdAt: -1 });
+    entries.sort(compareEntriesLatestFirst);
 
     // Calculate aggregated stats
     const totalBalanceAdded = entries
@@ -154,8 +156,8 @@ const createForSelfEntry = async (req, res) => {
       return res.status(400).json({ success: false, message: "Please enter a valid amount." });
     }
 
-    const entryDate = date || new Date().toISOString().split("T")[0];
-    const entryTime = time || new Date().toTimeString().split(" ")[0].substring(0, 5);
+    const entryDate = normalizeDateToISO(date) || new Date().toISOString().split("T")[0];
+    const entryTime = normalizeTimeTo24h(time) || new Date().toTimeString().split(" ")[0].substring(0, 5);
 
     const newEntry = await ForSelf.create({
       userId: req.user._id,
@@ -210,8 +212,8 @@ const updateForSelfEntry = async (req, res) => {
     if (entry.isSplit && entry.splitGroupId) {
       // Split group sync
       const updateData = {};
-      if (date) updateData.date = date;
-      if (time) updateData.time = time;
+      if (date) updateData.date = normalizeDateToISO(date);
+      if (time) updateData.time = normalizeTimeTo24h(time);
       if (description !== undefined) updateData.description = description ? description.trim() : "";
 
       if (amount !== undefined) {
@@ -245,8 +247,8 @@ const updateForSelfEntry = async (req, res) => {
     }
     if (paymentStatus) entry.paymentStatus = paymentStatus;
     if (amount !== undefined) entry.amount = Math.trunc(Number(amount));
-    if (date) entry.date = date;
-    if (time) entry.time = time;
+    if (date) entry.date = normalizeDateToISO(date);
+    if (time) entry.time = normalizeTimeTo24h(time);
     if (description !== undefined) entry.description = description ? description.trim() : "";
 
     await entry.save();

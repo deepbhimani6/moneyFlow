@@ -35,7 +35,7 @@ import AddEntryModal from "../modals/AddEntryModal";
 import EditEntryModal from "../modals/EditEntryModal";
 import FilterModal from "../modals/FilterModal";
 import DeleteConfirmModal from "../modals/DeleteConfirmModal";
-import { formatDate, formatTime, formatAmount, capitalizeName } from "../utils/formatters";
+import { formatDate, formatTime, formatAmount, capitalizeName, compareEntriesLatestFirst, toInputTimeFormat } from "../utils/formatters";
 
 const getTypeChip = (type) => {
   switch (type) {
@@ -123,16 +123,25 @@ const ToReceivePage = () => {
   // Sort entries comparator
   const sortedEntries = useMemo(() => {
     return [...entries].sort((a, b) => {
+      if (orderBy === "date") {
+        return order === "asc"
+          ? -compareEntriesLatestFirst(a, b)
+          : compareEntriesLatestFirst(a, b);
+      }
+
+      if (orderBy === "time") {
+        const timeA = toInputTimeFormat(a.time);
+        const timeB = toInputTimeFormat(b.time);
+        if (timeA !== timeB) {
+          return order === "asc" ? timeA.localeCompare(timeB) : timeB.localeCompare(timeA);
+        }
+        return compareEntriesLatestFirst(a, b);
+      }
+
       let aVal = a[orderBy];
       let bVal = b[orderBy];
 
-      if (orderBy === "date") {
-        aVal = `${a.date || ""} ${a.time || ""}`;
-        bVal = `${b.date || ""} ${b.time || ""}`;
-      } else if (orderBy === "time") {
-        aVal = a.time || "";
-        bVal = b.time || "";
-      } else if (orderBy === "amount") {
+      if (orderBy === "amount") {
         aVal = Number(a.amount || 0);
         bVal = Number(b.amount || 0);
       } else if (orderBy === "forFromName") {
@@ -151,7 +160,8 @@ const ToReceivePage = () => {
 
       if (aVal < bVal) return order === "asc" ? -1 : 1;
       if (aVal > bVal) return order === "asc" ? 1 : -1;
-      return 0;
+      // Secondary tie-breaker: always sort latest to oldest date & time, never random!
+      return compareEntriesLatestFirst(a, b);
     });
   }, [entries, order, orderBy]);
 

@@ -29,6 +29,7 @@ import {
   Menu,
   MenuItem,
   Alert,
+  TableSortLabel,
 } from "@mui/material";
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 import SearchIcon from "@mui/icons-material/Search";
@@ -41,7 +42,7 @@ import EmailOutlinedIcon from "@mui/icons-material/EmailOutlined";
 import PhoneOutlinedIcon from "@mui/icons-material/PhoneOutlined";
 import CallSplitIcon from "@mui/icons-material/CallSplit";
 import { memberService, entryService, toPayService } from "../services/api";
-import { formatDate, formatAmount, capitalizeName } from "../utils/formatters";
+import { formatDate, formatAmount, capitalizeName, compareEntriesLatestFirst, toInputTimeFormat } from "../utils/formatters";
 import AppToast from "../components/AppToast";
 import MemberDetailFilterModal, { defaultMemberDetailFilters } from "../modals/MemberDetailFilterModal";
 import EditEntryModal from "../modals/EditEntryModal";
@@ -484,10 +485,65 @@ const MemberDetailPage = () => {
     });
   }, [entries, filters, searchQuery]);
 
+  // Table Sorting state (default: latest date & time first)
+  const [order, setOrder] = useState("desc");
+  const [orderBy, setOrderBy] = useState("date");
+
+  const handleRequestSort = (property) => {
+    const isAsc = orderBy === property && order === "asc";
+    setOrder(isAsc ? "desc" : "asc");
+    setOrderBy(property);
+  };
+
+  // Sort entries comparator: strictly latest date & time first, no random order
+  const sortedEntries = useMemo(() => {
+    return [...filteredEntries].sort((a, b) => {
+      if (orderBy === "date") {
+        return order === "asc"
+          ? -compareEntriesLatestFirst(a, b)
+          : compareEntriesLatestFirst(a, b);
+      }
+
+      if (orderBy === "time") {
+        const timeA = toInputTimeFormat(a.time);
+        const timeB = toInputTimeFormat(b.time);
+        if (timeA !== timeB) {
+          return order === "asc" ? timeA.localeCompare(timeB) : timeB.localeCompare(timeA);
+        }
+        return compareEntriesLatestFirst(a, b);
+      }
+
+      let aVal = a[orderBy];
+      let bVal = b[orderBy];
+
+      if (orderBy === "amount") {
+        aVal = Number(a.amount || 0);
+        bVal = Number(b.amount || 0);
+      } else if (orderBy === "direction") {
+        aVal = (a.direction || "").toLowerCase();
+        bVal = (b.direction || "").toLowerCase();
+      } else if (orderBy === "type") {
+        aVal = (a.type || "").toLowerCase();
+        bVal = (b.type || "").toLowerCase();
+      } else if (orderBy === "paymentStatus") {
+        aVal = (a.paymentStatus || "").toLowerCase();
+        bVal = (b.paymentStatus || "").toLowerCase();
+      } else if (typeof aVal === "string") {
+        aVal = aVal.toLowerCase();
+        bVal = (bVal || "").toLowerCase();
+      }
+
+      if (aVal < bVal) return order === "asc" ? -1 : 1;
+      if (aVal > bVal) return order === "asc" ? 1 : -1;
+      // Secondary tie-breaker: always sort latest to oldest date & time, never random!
+      return compareEntriesLatestFirst(a, b);
+    });
+  }, [filteredEntries, order, orderBy]);
+
   // Entries created by current user ("You") that can be selected
   const selectableFilteredEntries = useMemo(() => {
-    return filteredEntries.filter((e) => e.isMine || e.creatorName === "You");
-  }, [filteredEntries]);
+    return sortedEntries.filter((e) => e.isMine || e.creatorName === "You");
+  }, [sortedEntries]);
 
   const handleSelectAll = (e) => {
     if (e.target.checked) {
@@ -951,7 +1007,7 @@ const MemberDetailPage = () => {
               </Button>
             </Box>
 
-            {filteredEntries.length === 0 ? (
+            {sortedEntries.length === 0 ? (
               <Box sx={{ p: 4, textAlign: "center" }}>
                 <Typography variant="body1" sx={{ fontWeight: 600, color: "text.secondary" }}>
                   No entries found
@@ -962,7 +1018,7 @@ const MemberDetailPage = () => {
               </Box>
             ) : (
               <Stack spacing={1.5} sx={{ p: 1.5 }}>
-                {filteredEntries.slice(page * rowsPerPage, page * rowsPerPage + rowsPerPage).map((entry) => {
+                {sortedEntries.slice(page * rowsPerPage, page * rowsPerPage + rowsPerPage).map((entry) => {
                   const isReceive = entry.directionType === "receive";
                   const isPending = entry.paymentStatus === "Pending";
                   const isSelected = selectedIds.includes(entry._id);
@@ -1081,19 +1137,57 @@ const MemberDetailPage = () => {
                         onChange={handleSelectAll}
                       />
                     </TableCell>
-                    <TableCell sx={{ fontWeight: 600, color: "#475467" }}>Category</TableCell>
-                    <TableCell sx={{ fontWeight: 600, color: "#475467" }}>Type</TableCell>
-                    <TableCell sx={{ fontWeight: 600, color: "#475467" }}>Date & Time</TableCell>
+                    <TableCell sx={{ fontWeight: 600, color: "#475467" }} sortDirection={orderBy === "direction" ? order : false}>
+                      <TableSortLabel
+                        active={orderBy === "direction"}
+                        direction={orderBy === "direction" ? order : "asc"}
+                        onClick={() => handleRequestSort("direction")}
+                      >
+                        Category
+                      </TableSortLabel>
+                    </TableCell>
+                    <TableCell sx={{ fontWeight: 600, color: "#475467" }} sortDirection={orderBy === "type" ? order : false}>
+                      <TableSortLabel
+                        active={orderBy === "type"}
+                        direction={orderBy === "type" ? order : "asc"}
+                        onClick={() => handleRequestSort("type")}
+                      >
+                        Type
+                      </TableSortLabel>
+                    </TableCell>
+                    <TableCell sx={{ fontWeight: 600, color: "#475467" }} sortDirection={orderBy === "date" ? order : false}>
+                      <TableSortLabel
+                        active={orderBy === "date"}
+                        direction={orderBy === "date" ? order : "desc"}
+                        onClick={() => handleRequestSort("date")}
+                      >
+                        Date & Time
+                      </TableSortLabel>
+                    </TableCell>
                     <TableCell sx={{ fontWeight: 600, color: "#475467" }}>Creator / Source</TableCell>
                     <TableCell sx={{ fontWeight: 600, color: "#475467" }}>Description</TableCell>
-                    <TableCell sx={{ fontWeight: 600, color: "#475467" }}>Status</TableCell>
-                    <TableCell align="right" sx={{ fontWeight: 600, color: "#475467" }}>
-                      Amount
+                    <TableCell sx={{ fontWeight: 600, color: "#475467" }} sortDirection={orderBy === "paymentStatus" ? order : false}>
+                      <TableSortLabel
+                        active={orderBy === "paymentStatus"}
+                        direction={orderBy === "paymentStatus" ? order : "asc"}
+                        onClick={() => handleRequestSort("paymentStatus")}
+                      >
+                        Status
+                      </TableSortLabel>
+                    </TableCell>
+                    <TableCell align="right" sx={{ fontWeight: 600, color: "#475467" }} sortDirection={orderBy === "amount" ? order : false}>
+                      <TableSortLabel
+                        active={orderBy === "amount"}
+                        direction={orderBy === "amount" ? order : "asc"}
+                        onClick={() => handleRequestSort("amount")}
+                      >
+                        Amount
+                      </TableSortLabel>
                     </TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
-                  {filteredEntries.length === 0 ? (
+                  {sortedEntries.length === 0 ? (
                     <TableRow>
                       <TableCell colSpan={8} align="center" sx={{ py: 6, color: "text.secondary" }}>
                         <Typography variant="body1" sx={{ fontWeight: 600, color: "text.secondary" }}>
@@ -1105,7 +1199,7 @@ const MemberDetailPage = () => {
                       </TableCell>
                     </TableRow>
                   ) : (
-                    filteredEntries.slice(page * rowsPerPage, page * rowsPerPage + rowsPerPage).map((entry) => {
+                    sortedEntries.slice(page * rowsPerPage, page * rowsPerPage + rowsPerPage).map((entry) => {
                       const isReceive = entry.directionType === "receive";
                       const isPending = entry.paymentStatus === "Pending";
                       const isMyEntry = entry.isMine || entry.creatorName === "You";
@@ -1183,7 +1277,7 @@ const MemberDetailPage = () => {
             <TablePagination
               rowsPerPageOptions={[5, 10, 20, 50, 100]}
               component="div"
-              count={filteredEntries.length}
+              count={sortedEntries.length}
               rowsPerPage={rowsPerPage}
               page={page}
               onPageChange={handleChangePage}

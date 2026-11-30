@@ -5,7 +5,7 @@ const ToPay = require('../models/ToPay');
 const Profile = require('../models/Profile');
 const Notification = require('../models/Notification');
 const { sendInviteEmail } = require('../utils/email');
-const { capitalizeName } = require('../utils/formatters');
+const { capitalizeName, compareEntriesLatestFirst } = require('../utils/formatters');
 
 // Helper to safely get the current logged-in member document, creating or syncing it if necessary
 const getOrSyncCurrentUser = async (reqUser) => {
@@ -832,15 +832,11 @@ const getMemberEntriesSummary = async (req, res) => {
     );
 
     const [receiveEntries, toPayEntries] = await Promise.all([
-      Entry.find(entryQuery).sort({ date: -1, time: -1 }),
-      ToPay.find(entryQuery).sort({ date: -1, time: -1 }),
+      Entry.find(entryQuery).sort({ date: -1, time: -1, createdAt: -1 }),
+      ToPay.find(entryQuery).sort({ date: -1, time: -1, createdAt: -1 }),
     ]);
 
-    const allEntries = [...receiveEntries, ...toPayEntries].sort((a, b) => {
-      const dateCompare = (b.date || '').localeCompare(a.date || '');
-      if (dateCompare !== 0) return dateCompare;
-      return (b.time || '').localeCompare(a.time || '');
-    });
+    const allEntries = [...receiveEntries, ...toPayEntries].sort(compareEntriesLatestFirst);
     const unsettledEntries = allEntries.filter(isUnsettledEntry);
 
     const pendingReceive = receiveEntries
@@ -1388,8 +1384,8 @@ const getMemberEntriesDetail = async (req, res) => {
     };
 
     const [rawReceive, rawPay] = await Promise.all([
-      Entry.find({ userId: currentUserId }).sort({ date: -1, time: -1 }).lean(),
-      ToPay.find({ userId: currentUserId }).sort({ date: -1, time: -1 }).lean(),
+      Entry.find({ userId: currentUserId }).sort({ date: -1, time: -1, createdAt: -1 }).lean(),
+      ToPay.find({ userId: currentUserId }).sort({ date: -1, time: -1, createdAt: -1 }).lean(),
     ]);
 
     const mReceive = rawReceive.filter(isMatch);
@@ -1486,14 +1482,7 @@ const getMemberEntriesDetail = async (req, res) => {
       };
     });
 
-    const combinedEntries = [...receiveMapped, ...payMapped].sort((a, b) => {
-      const dateA = a.date || '';
-      const dateB = b.date || '';
-      if (dateA !== dateB) return dateB.localeCompare(dateA);
-      const timeA = a.time || '';
-      const timeB = b.time || '';
-      return timeB.localeCompare(timeA);
-    });
+    const combinedEntries = [...receiveMapped, ...payMapped].sort(compareEntriesLatestFirst);
 
     // Determine invite status
     const inviteDates = currentUser && currentUser.memberInviteDates ? currentUser.memberInviteDates : null;

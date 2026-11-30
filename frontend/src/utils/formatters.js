@@ -198,4 +198,33 @@ export const isCurrentLoggedInUser = (member, profile, user) => {
   return false;
 };
 
+/**
+ * Compares two entries from latest to oldest:
+ * 1. Normalized Date descending (YYYY-MM-DD)
+ * 2. Normalized Time descending (HH:mm)
+ * 3. createdAt descending (newly created entries always first)
+ * 4. _id descending (MongoDB ObjectId timestamp)
+ */
+export const compareEntriesLatestFirst = (a, b) => {
+  const dateA = toInputDateFormat(a?.date);
+  const dateB = toInputDateFormat(b?.date);
+  if (dateA !== dateB) {
+    return (dateB || "").localeCompare(dateA || "");
+  }
+
+  const timeA = toInputTimeFormat(a?.time);
+  const timeB = toInputTimeFormat(b?.time);
+  if (timeA !== timeB) {
+    return (timeB || "").localeCompare(timeA || "");
+  }
+
+  const createdA = a?.createdAt ? new Date(a.createdAt).getTime() : 0;
+  const createdB = b?.createdAt ? new Date(b.createdAt).getTime() : 0;
+  if (createdA !== createdB) {
+    return createdB - createdA;
+  }
+
+  return String(b?._id || "").localeCompare(String(a?._id || ""));
+};
+
 
