@@ -648,6 +648,19 @@ const buildMemberEntryNameConditions = (member, customName) => {
   return conditions;
 };
 
+const isUnsettledEntry = (entry) =>
+  (entry.paymentStatus || 'Pending') === 'Pending' && entry.type !== 'Add Balance';
+
+const UNSETTLED_ENTRY_FILTER = {
+  type: { $ne: 'Add Balance' },
+  $or: [
+    { paymentStatus: 'Pending' },
+    { paymentStatus: { $exists: false } },
+    { paymentStatus: null },
+    { paymentStatus: '' },
+  ],
+};
+
 const buildUserScopedMemberEntryQuery = (reqUserId, currentUser, member) => {
   const customName = getCustomMapValue(currentUser?.memberCustomNames, member._id.toString());
   return {
@@ -659,7 +672,7 @@ const buildUserScopedMemberEntryQuery = (reqUserId, currentUser, member) => {
   };
 };
 
-// @desc    Get summary of member's entries before deletion
+// @desc    Get summary of member's unsettled entries before deletion
 // @route   GET /api/members/:id/entries-summary
 const getMemberEntriesSummary = async (req, res) => {
   try {
@@ -685,7 +698,8 @@ const getMemberEntriesSummary = async (req, res) => {
       if (dateCompare !== 0) return dateCompare;
       return (b.time || '').localeCompare(a.time || '');
     });
-    const totalAmount = allEntries.reduce((acc, curr) => acc + (curr.amount || 0), 0);
+    const unsettledEntries = allEntries.filter(isUnsettledEntry);
+    const totalAmount = unsettledEntries.reduce((acc, curr) => acc + (curr.amount || 0), 0);
 
     res.json({
       success: true,
@@ -695,10 +709,11 @@ const getMemberEntriesSummary = async (req, res) => {
           fullName: customName || member.fullName,
           email: member.email,
         },
-        hasEntries: allEntries.length > 0,
-        entryCount: allEntries.length,
+        hasEntries: unsettledEntries.length > 0,
+        entryCount: unsettledEntries.length,
+        settledEntriesCount: allEntries.length - unsettledEntries.length,
         totalAmount: Math.trunc(totalAmount),
-        entries: allEntries.slice(0, 10),
+        entries: unsettledEntries.slice(0, 10),
       },
     });
   } catch (error) {
@@ -706,7 +721,7 @@ const getMemberEntriesSummary = async (req, res) => {
   }
 };
 
-// @desc    Get summary of multiple members' entries before bulk deletion
+// @desc    Get summary of multiple members' unsettled entries before bulk deletion
 // @route   POST /api/members/bulk-entries-summary
 const getBulkMembersEntriesSummary = async (req, res) => {
   try {
@@ -746,7 +761,7 @@ const getBulkMembersEntriesSummary = async (req, res) => {
       ToPay.find(entryQuery),
     ]);
 
-    const allEntries = [...receiveEntries, ...toPayEntries];
+    const allEntries = [...receiveEntries, ...toPayEntries].filter(isUnsettledEntry);
     const totalAmount = allEntries.reduce((acc, curr) => acc + (curr.amount || 0), 0);
 
     const memberSummary = members.map((m) => {
@@ -784,33 +799,6 @@ const getBulkMembersEntriesSummary = async (req, res) => {
   }
 };
 
-// Helper to delete all entries belonging to reqUserId for a specific member (and their non-split sync mirrors)
-const deleteUserScopedMemberEntries = async (reqUserId, currentUser, member) => {
-  const { query: checkQuery } = buildUserScopedMemberEntryQuery(reqUserId, currentUser, member);
-  const [receiveEntries, payEntries] = await Promise.all([
-    Entry.find(checkQuery).select('_id splitGroupId isSplit creatorUserId').lean(),
-    ToPay.find(checkQuery).select('_id splitGroupId isSplit creatorUserId').lean(),
-  ]);
-
-  const syncGroupIds = [...receiveEntries, ...payEntries]
-    .filter(
-      (e) =>
-        e.splitGroupId &&
-        !e.isSplit &&
-        (!e.creatorUserId || String(e.creatorUserId) === String(reqUserId))
-    )
-    .map((e) => e.splitGroupId);
-
-  await Promise.all([Entry.deleteMany(checkQuery), ToPay.deleteMany(checkQuery)]);
-
-  if (syncGroupIds.length > 0) {
-    await Promise.all([
-      Entry.deleteMany({ splitGroupId: { $in: syncGroupIds } }),
-      ToPay.deleteMany({ splitGroupId: { $in: syncGroupIds } }),
-    ]);
-  }
-};
-
 // Helper to remove member IDs and custom directory metadata from currentUser
 const removeMembersFromDirectory = async (currentUser, memberIds) => {
   if (!currentUser || !memberIds || memberIds.length === 0) return;
@@ -833,15 +821,10 @@ const removeMembersFromDirectory = async (currentUser, memberIds) => {
   await currentUser.save();
 };
 
-// @desc    Delete single member (blocked if member has entries unless deleteWithEntries=true)
+// @desc    Delete single member (blocked if member has any unsettled entries)
 // @route   DELETE /api/members/:id
 const deleteMember = async (req, res) => {
   try {
-    const deleteWithEntries =
-      req.query?.deleteWithEntries === 'true' ||
-      req.query?.deleteWithEntries === true ||
-      Boolean(req.body?.deleteWithEntries);
-
     const member = await Member.findById(req.params.id);
     if (!member) {
       return res.status(404).json({ success: false, message: 'Member not found.' });
@@ -862,30 +845,26 @@ const deleteMember = async (req, res) => {
       });
     }
 
-    // 2. Check existing entries (in Entry or ToPay)
+    // 2. Prevent deletion if this member has any unsettled/pending entries (in Entry or ToPay)
     const currentUser = await getOrSyncCurrentUser(req.user);
     const { query: checkQuery, customName } = buildUserScopedMemberEntryQuery(
       req.user._id,
       currentUser,
       member
     );
+    const unsettledQuery = { $and: [checkQuery, UNSETTLED_ENTRY_FILTER] };
 
     const [hasReceive, hasPay] = await Promise.all([
-      Entry.exists(checkQuery),
-      ToPay.exists(checkQuery),
+      Entry.exists(unsettledQuery),
+      ToPay.exists(unsettledQuery),
     ]);
 
-    const hadEntries = Boolean(hasReceive || hasPay);
-    if (hadEntries && !deleteWithEntries) {
+    if (hasReceive || hasPay) {
       return res.status(400).json({
         success: false,
         hasEntries: true,
-        message: `Cannot delete member '${customName || member.fullName}' because they have associated entries. Please confirm deleting entries or settle them first.`,
+        message: `Cannot delete member '${customName || member.fullName}' because they have unsettled entries. Please settle or delete all their pending entries first.`,
       });
-    }
-
-    if (hadEntries && deleteWithEntries) {
-      await deleteUserScopedMemberEntries(req.user._id, currentUser, member);
     }
 
     // Only remove from this specific user's members directory
@@ -893,9 +872,7 @@ const deleteMember = async (req, res) => {
 
     res.json({
       success: true,
-      message: hadEntries
-        ? `Member '${customName || member.fullName}' and their associated entries deleted successfully.`
-        : `Member '${customName || member.fullName}' deleted successfully.`,
+      message: `Member '${customName || member.fullName}' deleted successfully.`,
       deletedMemberName: customName || member.fullName,
     });
   } catch (error) {
@@ -903,11 +880,11 @@ const deleteMember = async (req, res) => {
   }
 };
 
-// @desc    Bulk delete members (blocked if any selected member has entries unless deleteWithEntries=true)
+// @desc    Bulk delete members (blocked if any selected member has unsettled entries)
 // @route   POST /api/members/bulk-delete
 const bulkDeleteMembers = async (req, res) => {
   try {
-    const { ids, deleteWithEntries = false } = req.body;
+    const { ids } = req.body;
     if (!ids || !Array.isArray(ids) || ids.length === 0) {
       return res.status(400).json({ success: false, message: 'No members selected.' });
     }
@@ -918,9 +895,9 @@ const bulkDeleteMembers = async (req, res) => {
     const members = await Member.find({ _id: { $in: validIds } });
     const currentUser = await getOrSyncCurrentUser(req.user);
 
-    // Check which members have entries
+    // Check which members have unsettled entries
     const membersWithEntries = [];
-    const membersWithEntriesDocs = [];
+    const safeToDeleteIds = [];
 
     for (const m of members) {
       const { query: q, customName: custName } = buildUserScopedMemberEntryQuery(
@@ -928,41 +905,37 @@ const bulkDeleteMembers = async (req, res) => {
         currentUser,
         m
       );
-      const [rExists, pExists] = await Promise.all([Entry.exists(q), ToPay.exists(q)]);
+      const unsettledQuery = { $and: [q, UNSETTLED_ENTRY_FILTER] };
+      const [rExists, pExists] = await Promise.all([
+        Entry.exists(unsettledQuery),
+        ToPay.exists(unsettledQuery),
+      ]);
       if (rExists || pExists) {
         membersWithEntries.push(custName || m.fullName);
-        membersWithEntriesDocs.push(m);
+      } else {
+        safeToDeleteIds.push(String(m._id));
       }
     }
 
-    if (membersWithEntries.length > 0 && !deleteWithEntries) {
+    if (membersWithEntries.length > 0) {
       return res.status(400).json({
         success: false,
         hasEntries: true,
         membersWithEntries,
-        message: `Cannot delete member(s) with active entries: ${membersWithEntries.join(', ')}. Please confirm deleting entries or settle them first.`,
+        message: `Cannot delete member(s) with unsettled entries: ${membersWithEntries.join(', ')}. Please settle or delete their pending entries first.`,
       });
     }
 
-    if (members.length === 0) {
+    if (safeToDeleteIds.length === 0) {
       return res.status(400).json({ success: false, message: 'No eligible members to delete.' });
     }
 
-    if (membersWithEntriesDocs.length > 0 && deleteWithEntries) {
-      for (const m of membersWithEntriesDocs) {
-        await deleteUserScopedMemberEntries(req.user._id, currentUser, m);
-      }
-    }
-
-    const deletedIds = members.map((m) => String(m._id));
-    await removeMembersFromDirectory(currentUser, deletedIds);
+    await removeMembersFromDirectory(currentUser, safeToDeleteIds);
 
     res.json({
       success: true,
-      message: membersWithEntries.length > 0
-        ? `${deletedIds.length} member(s) and their associated entries deleted successfully.`
-        : `${deletedIds.length} member(s) deleted successfully.`,
-      deletedMembersCount: deletedIds.length,
+      message: `${safeToDeleteIds.length} member(s) deleted successfully.`,
+      deletedMembersCount: safeToDeleteIds.length,
     });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });

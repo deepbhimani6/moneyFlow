@@ -105,10 +105,8 @@ export const memberService = {
     const res = await api.put(`/members/${id}`, memberData);
     return res.data;
   },
-  deleteMember: async (id, deleteWithEntries = false) => {
-    const res = await api.delete(`/members/${id}`, {
-      params: deleteWithEntries ? { deleteWithEntries: true } : {},
-    });
+  deleteMember: async (id) => {
+    const res = await api.delete(`/members/${id}`);
     return res.data;
   },
   getEntriesSummary: async (id) => {
@@ -127,8 +125,8 @@ export const memberService = {
     const res = await api.post('/members/bulk-entries-summary', { ids });
     return res.data;
   },
-  bulkDelete: async (ids, deleteWithEntries = false) => {
-    const res = await api.post('/members/bulk-delete', { ids, deleteWithEntries });
+  bulkDelete: async (ids) => {
+    const res = await api.post('/members/bulk-delete', { ids });
     return res.data;
   },
   sendInvite: async (id) => {
