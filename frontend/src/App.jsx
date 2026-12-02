@@ -20,7 +20,7 @@ import HeaderProfileMenu from './components/HeaderProfileMenu';
 import NotificationBell from './components/NotificationBell';
 import MobileBottomNav from './components/MobileBottomNav';
 import InstallAppModal from './components/InstallAppModal';
-import { useIsStandaloneApp } from './utils/pwa';
+import { useIsStandaloneApp, usePwaInstallPrompt } from './utils/pwa';
 import { AuthProvider } from './context/AuthContext';
 import { ProfileProvider } from './context/ProfileContext';
 import ProtectedRoute from './components/ProtectedRoute';
@@ -45,9 +45,9 @@ import ProfilePage from './pages/ProfilePage';
 const drawerWidth = 240;
 
 function MainAppLayout() {
-  const [installPrompt, setInstallPrompt] = useState(null);
   const [showInstallGuide, setShowInstallGuide] = useState(false);
   const isStandalone = useIsStandaloneApp();
+  const { triggerNativeInstall } = usePwaInstallPrompt();
   const navigate = useNavigate();
 
   // Close install instructions if browser window transitions into installed app mode
@@ -57,24 +57,9 @@ function MainAppLayout() {
     }
   }, [isStandalone]);
 
-  // Listen for PWA install prompt event
-  useEffect(() => {
-    const handler = (e) => {
-      e.preventDefault();
-      setInstallPrompt(e);
-    };
-    window.addEventListener('beforeinstallprompt', handler);
-    return () => window.removeEventListener('beforeinstallprompt', handler);
-  }, []);
-
   const handleInstallClick = async () => {
-    if (installPrompt) {
-      installPrompt.prompt();
-      const { outcome } = await installPrompt.userChoice;
-      if (outcome === 'accepted') {
-        setInstallPrompt(null);
-      }
-    } else {
+    const prompted = await triggerNativeInstall();
+    if (!prompted) {
       setShowInstallGuide(true);
     }
   };

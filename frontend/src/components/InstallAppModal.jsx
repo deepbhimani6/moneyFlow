@@ -98,13 +98,13 @@ const InstallAppModal = ({ open, onClose }) => {
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1 }}>
                   <MoreVertIcon color="primary" fontSize="small" />
                   <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
-                    Android / Chrome:
+                    Android (Chrome / Mobile Browser):
                   </Typography>
                 </Box>
                 <Typography variant="body2" color="text.secondary" sx={{ fontSize: '0.85rem' }}>
-                  1. Tap the three dots menu <strong>(⋮)</strong> in Chrome.<br />
-                  2. Tap <strong>&quot;Install app&quot;</strong> or <strong>&quot;Add to Home screen&quot;</strong>.<br />
-                  3. Confirm to add the MoneyFlow icon to your home screen.
+                  1. Open this link in <strong>Google Chrome</strong> (if using an in-app or Vivo browser).<br />
+                  2. Tap the menu icon <strong>(⋮)</strong> or <strong>(≡)</strong> in the browser.<br />
+                  3. Tap <strong>&quot;Install app&quot;</strong> or <strong>&quot;Add to Home screen&quot;</strong> and confirm.
                 </Typography>
               </Box>
             )}

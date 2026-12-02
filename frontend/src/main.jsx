@@ -3,6 +3,10 @@ import ReactDOM from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
 import App from './App.jsx';
 import { registerSW } from 'virtual:pwa-register';
+import { initPwaInstallListener } from './utils/pwa';
+
+// Capture browser beforeinstallprompt early (before login/redirects)
+initPwaInstallListener();
 
 // Auto-update Service Worker for PWA
 const updateSW = registerSW({
