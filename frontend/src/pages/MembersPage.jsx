@@ -1189,9 +1189,9 @@ const MembersPage = () => {
         open={Boolean(editingMember)}
         member={editingMember}
         onClose={() => setEditingMember(null)}
-        onMemberUpdated={() => {
+        onMemberUpdated={(_updated, res) => {
           fetchMembers();
-          setSnackbar({ open: true, message: "Member updated successfully.", severity: "success" });
+          setSnackbar({ open: true, message: res?.message || "Member updated successfully.", severity: "success" });
         }}
       />
 

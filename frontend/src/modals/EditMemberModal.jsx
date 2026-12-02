@@ -97,7 +97,7 @@ const EditMemberModal = ({
         fullName: formattedFullName,
       });
       if (res.success) {
-        onMemberUpdated(res.data);
+        onMemberUpdated(res.data, res);
         onClose();
       } else {
         const msg = res.message || 'Failed to update member.';

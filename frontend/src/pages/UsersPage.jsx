@@ -933,9 +933,13 @@ const UsersPage = () => {
           title="Edit User"
           member={editingUser}
           updateFunction={userService.updateUser}
-          onMemberUpdated={(updated) => {
-            setUsers((prev) => prev.map((u) => (u._id === updated._id ? { ...u, ...updated } : u)));
-            setSnackbar({ open: true, message: "User updated successfully.", severity: "success" });
+          onMemberUpdated={(updated, res) => {
+            if (res?.mergedFromId) {
+              fetchUsers();
+            } else {
+              setUsers((prev) => prev.map((u) => (u._id === updated._id ? { ...u, ...updated } : u)));
+            }
+            setSnackbar({ open: true, message: res?.message || "User updated successfully.", severity: "success" });
           }}
         />
       )}

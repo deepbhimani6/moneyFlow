@@ -4,6 +4,7 @@ const ToPay = require('../models/ToPay');
 const ForSelf = require('../models/ForSelf');
 const { sendInviteEmail } = require('../utils/email');
 const { capitalizeName } = require('../utils/formatters');
+const { mergePlaceholderIntoJoinedMember } = require('./memberController');
 const crypto = require('crypto');
 
 // Generate secure random password
@@ -207,22 +208,63 @@ const updateUser = async (req, res) => {
       });
     }
 
+    const adminUser = req.user && req.user._id ? await Member.findById(req.user._id) : null;
+
+    if (email !== undefined) {
+      const cleanEmail = email.trim().toLowerCase();
+      if (cleanEmail) {
+        if (adminUser && cleanEmail === (adminUser.email || '').toLowerCase().trim()) {
+          return res.status(400).json({
+            success: false,
+            message: 'You cannot use your own email address.',
+          });
+        }
+
+        const existingEmail = await Member.findOne({
+          email: { $regex: new RegExp(`^${cleanEmail.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') },
+          _id: { $ne: user._id },
+        });
+
+        if (existingEmail) {
+          const isExistingJoined = Boolean(!existingEmail.isUserDeleted && (existingEmail.hasLoggedIn || existingEmail.joinDate));
+          if (isExistingJoined) {
+            const { mergedFromId, data: returnData } = await mergePlaceholderIntoJoinedMember({
+              placeholderMember: user,
+              targetMember: existingEmail,
+              currentUser: adminUser,
+              fullName,
+              phoneNumber,
+            });
+            return res.json({
+              success: true,
+              alreadyRegistered: true,
+              mergedFromId,
+              data: returnData,
+              message: `'${returnData.fullName}' is already registered on MoneyFlow and has been linked.`,
+            });
+          }
+
+          return res.status(400).json({
+            success: false,
+            message: 'This email address already exists.',
+          });
+        }
+      }
+    }
+
     const uIdStr = user._id.toString();
 
     // If caller is logged in, preserve custom name and phone in caller's contact directory
-    if (req.user && req.user._id) {
-      const adminUser = await Member.findById(req.user._id);
-      if (adminUser) {
-        if (!adminUser.memberCustomNames) adminUser.memberCustomNames = new Map();
-        if (!adminUser.memberCustomPhoneNumbers) adminUser.memberCustomPhoneNumbers = new Map();
-        if (fullName !== undefined) {
-          adminUser.memberCustomNames.set(uIdStr, capitalizeName(fullName));
-        }
-        if (phoneNumber !== undefined) {
-          adminUser.memberCustomPhoneNumbers.set(uIdStr, phoneNumber ? phoneNumber.trim() : '');
-        }
-        await adminUser.save();
+    if (adminUser) {
+      if (!adminUser.memberCustomNames) adminUser.memberCustomNames = new Map();
+      if (!adminUser.memberCustomPhoneNumbers) adminUser.memberCustomPhoneNumbers = new Map();
+      if (fullName !== undefined) {
+        adminUser.memberCustomNames.set(uIdStr, capitalizeName(fullName));
       }
+      if (phoneNumber !== undefined) {
+        adminUser.memberCustomPhoneNumbers.set(uIdStr, phoneNumber ? phoneNumber.trim() : '');
+      }
+      await adminUser.save();
     }
 
     if (fullName !== undefined) user.fullName = capitalizeName(fullName);
@@ -230,17 +272,9 @@ const updateUser = async (req, res) => {
     if (email !== undefined) {
       const cleanEmail = email.trim().toLowerCase();
       if (cleanEmail && cleanEmail !== (user.email || '').toLowerCase()) {
-        const existingEmail = await Member.findOne({
-          email: { $regex: new RegExp(`^${cleanEmail.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') },
-          _id: { $ne: user._id },
-        });
-        if (existingEmail) {
-          return res.status(400).json({
-            success: false,
-            message: 'This email address already exists.',
-          });
-        }
         user.email = cleanEmail;
+      } else if (!cleanEmail) {
+        user.email = '';
       }
     }
 

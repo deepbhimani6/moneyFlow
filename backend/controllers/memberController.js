@@ -507,6 +507,106 @@ const createMember = async (req, res) => {
   }
 };
 
+// Merge an unjoined placeholder member into an already-joined MoneyFlow user account
+const mergePlaceholderIntoJoinedMember = async ({ placeholderMember, targetMember, currentUser, fullName, phoneNumber }) => {
+  const oldId = placeholderMember._id;
+  const targetId = targetMember._id;
+  const oldIdStr = oldId.toString();
+  const targetIdStr = targetId.toString();
+
+  // Migrate all transaction and notification references from placeholder to the joined account
+  await Promise.all([
+    Entry.updateMany({ memberId: oldId }, { $set: { memberId: targetId } }),
+    Entry.updateMany({ userId: oldId }, { $set: { userId: targetId } }),
+    ToPay.updateMany({ memberId: oldId }, { $set: { memberId: targetId } }),
+    ToPay.updateMany({ userId: oldId }, { $set: { userId: targetId } }),
+    Notification.updateMany({ userId: oldId }, { $set: { userId: targetId } }),
+    Notification.updateMany({ creatorUserId: oldId }, { $set: { creatorUserId: targetId } }),
+  ]);
+
+  const formattedName = fullName && fullName.trim() ? capitalizeName(fullName) : capitalizeName(targetMember.fullName || "");
+  const trimmedPhone = phoneNumber !== undefined ? (phoneNumber ? phoneNumber.trim() : "") : null;
+
+  if (currentUser) {
+    if (!currentUser.members) currentUser.members = [];
+    if (!currentUser.memberCustomNames) currentUser.memberCustomNames = new Map();
+    if (!currentUser.memberCustomPhoneNumbers) currentUser.memberCustomPhoneNumbers = new Map();
+    if (!currentUser.memberInviteDates) currentUser.memberInviteDates = new Map();
+
+    currentUser.members = currentUser.members.filter((id) => String(id) !== oldIdStr);
+    if (!currentUser.members.some((id) => String(id) === targetIdStr)) {
+      currentUser.members.push(targetId);
+    }
+
+    if (typeof currentUser.memberCustomNames.delete === "function") {
+      currentUser.memberCustomNames.delete(oldIdStr);
+      currentUser.memberCustomPhoneNumbers.delete(oldIdStr);
+      currentUser.memberInviteDates.delete(oldIdStr);
+      currentUser.memberInviteDates.delete(targetIdStr);
+    } else {
+      delete currentUser.memberCustomNames[oldIdStr];
+      delete currentUser.memberCustomPhoneNumbers[oldIdStr];
+      delete currentUser.memberInviteDates[oldIdStr];
+      delete currentUser.memberInviteDates[targetIdStr];
+    }
+
+    currentUser.memberCustomNames.set(targetIdStr, formattedName);
+
+    if (trimmedPhone !== null && trimmedPhone !== "") {
+      currentUser.memberCustomPhoneNumbers.set(targetIdStr, trimmedPhone);
+    } else {
+      const hasTargetPhone = typeof currentUser.memberCustomPhoneNumbers.has === "function" ? currentUser.memberCustomPhoneNumbers.has(targetIdStr) : currentUser.memberCustomPhoneNumbers[targetIdStr] !== undefined;
+      if (!hasTargetPhone) {
+        currentUser.memberCustomPhoneNumbers.set(targetIdStr, targetMember.phoneNumber || "");
+      }
+    }
+
+    await currentUser.save();
+  }
+
+  // Ensure reciprocal link on the joined user's directory and remove old placeholder ID
+  if (!targetMember.members) targetMember.members = [];
+  if (!targetMember.memberCustomNames) targetMember.memberCustomNames = new Map();
+  if (!targetMember.memberCustomPhoneNumbers) targetMember.memberCustomPhoneNumbers = new Map();
+
+  targetMember.members = targetMember.members.filter((id) => String(id) !== oldIdStr);
+  if (currentUser) {
+    const curIdStr = currentUser._id.toString();
+    if (!targetMember.members.some((id) => String(id) === curIdStr)) {
+      targetMember.members.push(currentUser._id);
+    }
+    const hasCustomName = typeof targetMember.memberCustomNames.has === "function" ? targetMember.memberCustomNames.has(curIdStr) : targetMember.memberCustomNames[curIdStr] !== undefined;
+    if (!hasCustomName) {
+      targetMember.memberCustomNames.set(curIdStr, capitalizeName(currentUser.fullName || ""));
+    }
+    const hasCustomPhone = typeof targetMember.memberCustomPhoneNumbers.has === "function" ? targetMember.memberCustomPhoneNumbers.has(curIdStr) : targetMember.memberCustomPhoneNumbers[curIdStr] !== undefined;
+    if (!hasCustomPhone) {
+      targetMember.memberCustomPhoneNumbers.set(curIdStr, currentUser.phoneNumber || "");
+    }
+  }
+  await targetMember.save();
+
+  // Remove orphaned placeholder reference from any other users' directories and delete placeholder record
+  await Member.updateMany({ members: oldId }, { $pull: { members: oldId } });
+  await Member.deleteOne({ _id: oldId });
+
+  const returnData = targetMember.toObject ? targetMember.toObject() : { ...targetMember };
+  returnData.fullName = formattedName;
+  if (currentUser?.memberCustomPhoneNumbers) {
+    const resolvedPhone = typeof currentUser.memberCustomPhoneNumbers.get === "function" ? currentUser.memberCustomPhoneNumbers.get(targetIdStr) : currentUser.memberCustomPhoneNumbers[targetIdStr];
+    if (resolvedPhone !== undefined && resolvedPhone !== null) {
+      returnData.phoneNumber = resolvedPhone;
+    }
+  }
+  returnData.inviteSent = false;
+  returnData.lastInviteSentAt = null;
+
+  return {
+    mergedFromId: oldIdStr,
+    data: returnData,
+  };
+};
+
 // @desc    Update member
 // @route   PUT /api/members/:id
 const updateMember = async (req, res) => {
@@ -521,6 +621,49 @@ const updateMember = async (req, res) => {
     const currentUser = await getOrSyncCurrentUser(req.user);
     const mIdStr = member._id.toString();
     const hasJoined = Boolean(member.hasLoggedIn || member.joinDate);
+
+    // If editing an unjoined placeholder member and an email is provided, check if that email belongs to an existing joined account
+    if (!hasJoined && email !== undefined) {
+      const cleanEmail = email.trim().toLowerCase();
+      if (cleanEmail) {
+        if (currentUser && cleanEmail === (currentUser.email || "").toLowerCase().trim()) {
+          return res.status(400).json({
+            success: false,
+            message: "You cannot use your own email address.",
+          });
+        }
+
+        const existingEmail = await Member.findOne({
+          email: { $regex: new RegExp(`^${cleanEmail.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i") },
+          _id: { $ne: member._id },
+        });
+
+        if (existingEmail) {
+          const isExistingJoined = Boolean(!existingEmail.isUserDeleted && (existingEmail.hasLoggedIn || existingEmail.joinDate));
+          if (isExistingJoined) {
+            const { mergedFromId, data: returnData } = await mergePlaceholderIntoJoinedMember({
+              placeholderMember: member,
+              targetMember: existingEmail,
+              currentUser,
+              fullName,
+              phoneNumber,
+            });
+            return res.json({
+              success: true,
+              alreadyRegistered: true,
+              mergedFromId,
+              data: returnData,
+              message: `'${returnData.fullName}' is already registered on MoneyFlow and has been added to your list.`,
+            });
+          }
+
+          return res.status(400).json({
+            success: false,
+            message: "This email address already exists.",
+          });
+        }
+      }
+    }
 
     // Any change to fullName or phoneNumber from the members list is STRICTLY custom to the current user's contact book!
     // It must NEVER affect the target member's personal account profile (member.phoneNumber, member.fullName)
@@ -543,16 +686,6 @@ const updateMember = async (req, res) => {
       if (email !== undefined) {
         const cleanEmail = email.trim().toLowerCase();
         if (cleanEmail && cleanEmail !== (member.email || "").toLowerCase()) {
-          const existingEmail = await Member.findOne({
-            email: { $regex: new RegExp(`^${cleanEmail.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i") },
-            _id: { $ne: member._id },
-          });
-          if (existingEmail) {
-            return res.status(400).json({
-              success: false,
-              message: "This email address already exists.",
-            });
-          }
           member.email = cleanEmail;
         } else if (!cleanEmail) {
           member.email = "";
@@ -1451,4 +1584,5 @@ module.exports = {
   bulkInviteMembers,
   checkMemberEmail,
   autoSettleMemberEntriesIfBalanced,
+  mergePlaceholderIntoJoinedMember,
 };
