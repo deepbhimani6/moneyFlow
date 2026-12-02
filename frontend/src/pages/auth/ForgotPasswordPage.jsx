@@ -102,7 +102,7 @@ const ForgotPasswordPage = () => {
               mb: 2,
             }}
           >
-            <CheckCircleOutlineIcon sx={{ fontSize: 36 }} />
+            <CheckCircleOutlineIcon sx={{ fontSize: 36, color: "white" }} />
           </Box>
 
           <Typography variant="h6" sx={{ fontWeight: 700, mb: 1 }}>
