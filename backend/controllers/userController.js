@@ -200,6 +200,13 @@ const updateUser = async (req, res) => {
     }
 
     const hasJoined = Boolean(user.hasLoggedIn || user.joinDate);
+    if (hasJoined) {
+      return res.status(403).json({
+        success: false,
+        message: 'Joined users can only update their profile from their own account.',
+      });
+    }
+
     const uIdStr = user._id.toString();
 
     // If caller is logged in, preserve custom name and phone in caller's contact directory
@@ -218,11 +225,8 @@ const updateUser = async (req, res) => {
       }
     }
 
-    // Only update user's own document directly if user has not yet joined (placeholder account)
-    if (!hasJoined) {
-      if (fullName !== undefined) user.fullName = capitalizeName(fullName);
-      if (phoneNumber !== undefined) user.phoneNumber = phoneNumber ? phoneNumber.trim() : '';
-    }
+    if (fullName !== undefined) user.fullName = capitalizeName(fullName);
+    if (phoneNumber !== undefined) user.phoneNumber = phoneNumber ? phoneNumber.trim() : '';
     if (email !== undefined) {
       const cleanEmail = email.trim().toLowerCase();
       if (cleanEmail && cleanEmail !== (user.email || '').toLowerCase()) {

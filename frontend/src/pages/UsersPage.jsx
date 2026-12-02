@@ -530,6 +530,10 @@ const UsersPage = () => {
                 const hasJoined = Boolean(row.hasLoggedIn || row.joinDate);
                 const formattedJoinDate = hasJoined && row.joinDate ? formatDate(row.joinDate) : "—";
                 const isCurrent = isCurrentLoggedInUser(row, profile, user);
+                const disableEdit = hasJoined;
+                const editTooltip = hasJoined
+                  ? "Joined users can only edit their profile from their own account"
+                  : "Edit User";
                 const disableDelete = isCurrent;
                 const deleteTooltip = isCurrent ? "You cannot delete your own logged-in account" : "Delete User";
 
@@ -603,24 +607,29 @@ const UsersPage = () => {
                     {/* Actions */}
                     <Divider sx={{ my: 1, borderColor: "#f1f5f9" }} />
                     <Box sx={{ display: "flex", justifyContent: "flex-end", alignItems: "center", gap: 0.75, flexWrap: "nowrap" }}>
-                      <Button
-                        size="small"
-                        variant="outlined"
-                        startIcon={<EditIcon sx={{ fontSize: 13 }} />}
-                        onClick={() => setEditingUser(row)}
-                        sx={{
-                          textTransform: "none",
-                          fontSize: "0.72rem",
-                          py: 0.2,
-                          px: 0.9,
-                          height: 26,
-                          minHeight: 26,
-                          borderRadius: 1.5,
-                          whiteSpace: "nowrap",
-                        }}
-                      >
-                        Edit
-                      </Button>
+                      <Tooltip title={editTooltip}>
+                        <span style={{ display: "inline-block", cursor: disableEdit ? "not-allowed" : "pointer" }}>
+                          <Button
+                            size="small"
+                            variant="outlined"
+                            startIcon={<EditIcon sx={{ fontSize: 13 }} />}
+                            disabled={disableEdit}
+                            onClick={() => !disableEdit && setEditingUser(row)}
+                            sx={{
+                              textTransform: "none",
+                              fontSize: "0.72rem",
+                              py: 0.2,
+                              px: 0.9,
+                              height: 26,
+                              minHeight: 26,
+                              borderRadius: 1.5,
+                              whiteSpace: "nowrap",
+                            }}
+                          >
+                            Edit
+                          </Button>
+                        </span>
+                      </Tooltip>
                       <Tooltip title={deleteTooltip}>
                         <span>
                           <Button
@@ -784,6 +793,10 @@ const UsersPage = () => {
                   const hasJoined = Boolean(row.hasLoggedIn || row.joinDate);
                   const formattedJoinDate = hasJoined && row.joinDate ? formatDate(row.joinDate) : "—";
                   const isCurrent = isCurrentLoggedInUser(row, profile, user);
+                  const disableEdit = hasJoined;
+                  const editTooltip = hasJoined
+                    ? "Joined users can only edit their profile from their own account"
+                    : "Edit User";
                   const disableDelete = isCurrent;
                   const deleteTooltip = isCurrent
                     ? "You cannot delete your own logged-in account"
@@ -838,10 +851,17 @@ const UsersPage = () => {
                       </TableCell>
                       <TableCell align="center" sx={{ whiteSpace: "nowrap" }}>
                         <Box sx={{ display: "flex", justifyContent: "center", gap: 0.5 }}>
-                          <Tooltip title="Edit User">
-                            <IconButton size="small" color="default" onClick={() => setEditingUser(row)}>
-                              <EditIcon fontSize="small" />
-                            </IconButton>
+                          <Tooltip title={editTooltip}>
+                            <span style={{ display: "inline-block", cursor: disableEdit ? "not-allowed" : "pointer" }}>
+                              <IconButton
+                                size="small"
+                                color="default"
+                                disabled={disableEdit}
+                                onClick={() => !disableEdit && setEditingUser(row)}
+                              >
+                                <EditIcon fontSize="small" />
+                              </IconButton>
+                            </span>
                           </Tooltip>
 
                           <Tooltip title={deleteTooltip}>
