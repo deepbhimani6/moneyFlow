@@ -75,9 +75,12 @@ const EditMemberModal = ({
     setError('');
 
     const formattedFullName = capitalizeName(formData.fullName);
+    const trimmedEmail = (formData.email || '').trim();
     const newErrors = {};
     if (!formattedFullName) newErrors.fullName = true;
-    if (!isJoined && (!formData.email || !formData.email.trim())) newErrors.email = true;
+    if (!isJoined && trimmedEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      newErrors.email = 'Please enter a valid email address.';
+    }
 
     if (Object.keys(newErrors).length > 0) {
       setErrors(newErrors);
@@ -211,7 +214,6 @@ const EditMemberModal = ({
             }
             onChange={handleChange}
             fullWidth
-            required={!isJoined}
           />
 
           <TextField

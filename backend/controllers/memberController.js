@@ -554,6 +554,8 @@ const updateMember = async (req, res) => {
             });
           }
           member.email = cleanEmail;
+        } else if (!cleanEmail) {
+          member.email = "";
         }
       }
       if (username !== undefined) member.username = username ? username.trim() : "";
