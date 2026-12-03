@@ -317,9 +317,6 @@ const HeaderProfileMenu = () => {
           </Box>
         </Box>
 
-        {/* 2nd: hr without margin */}
-        <Divider sx={{ my: "0 !important" }} />
-
         {/* 3rd: My Profile menu */}
         <MenuItem
           onClick={() => handleNavigate("/profile")}
@@ -441,8 +438,6 @@ const HeaderProfileMenu = () => {
             sx={{ m: 0 }}
           />
         </MenuItem>
-
-        <Divider sx={{ m: "0 !important", my: "0 !important" }} />
 
         {/* 7th: Sign Out of All Accounts button */}
         <MenuItem
