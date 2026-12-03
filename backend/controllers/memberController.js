@@ -169,7 +169,51 @@ const getMembers = async (req, res) => {
       });
     }
 
-    const [members, userReceiveEntries, userPayEntries] = await Promise.all([Member.find({ $and: andConditions }).sort({ createdAt: -1 }), Entry.find({ userId: currentUserId }).lean(), ToPay.find({ userId: currentUserId }).lean()]);
+    let [members, userReceiveEntries, userPayEntries] = await Promise.all([
+      Member.find({ $and: andConditions }).sort({ createdAt: -1 }),
+      Entry.find({ userId: currentUserId }).lean(),
+      ToPay.find({ userId: currentUserId }).lean(),
+    ]);
+
+    // Auto-merge any legacy duplicate pair: an unjoined no-email placeholder alongside an email/joined member with the same display name
+    if (!search && members.length > 1) {
+      const getEffectiveName = (m) => {
+        const cName = getCustomMapValue(currentUser?.memberCustomNames, m._id.toString());
+        return capitalizeName(cName || m.fullName || "").toLowerCase().trim();
+      };
+      const noEmailPlaceholders = members.filter(
+        (m) => !m.email && !m.hasLoggedIn && !m.joinDate
+      );
+      const emailMembers = members.filter((m) => Boolean(m.email && m.email.trim()));
+      let mergedAny = false;
+      for (const ph of noEmailPlaceholders) {
+        const phName = getEffectiveName(ph);
+        if (!phName) continue;
+        const target =
+          emailMembers.find((m) => getEffectiveName(m) === phName && (m.hasLoggedIn || m.joinDate)) ||
+          emailMembers.find((m) => getEffectiveName(m) === phName);
+        if (target && String(target._id) !== String(ph._id)) {
+          const customPhone = getCustomMapValue(currentUser?.memberCustomPhoneNumbers, ph._id.toString());
+          const targetCustomName = getCustomMapValue(currentUser?.memberCustomNames, target._id.toString());
+          await mergePlaceholderIntoJoinedMember({
+            placeholderMember: ph,
+            targetMember: target,
+            currentUser,
+            fullName: targetCustomName || capitalizeName(ph.fullName || target.fullName || ""),
+            phoneNumber: customPhone,
+          });
+          mergedAny = true;
+        }
+      }
+      if (mergedAny) {
+        const updatedIds = Array.isArray(currentUser.members) ? currentUser.members : [];
+        [members, userReceiveEntries, userPayEntries] = await Promise.all([
+          Member.find({ $and: [{ _id: { $ne: currentUserId } }, { _id: { $in: updatedIds } }] }).sort({ createdAt: -1 }),
+          Entry.find({ userId: currentUserId }).lean(),
+          ToPay.find({ userId: currentUserId }).lean(),
+        ]);
+      }
+    }
 
     // Ensure current user has a contact snapshot (name and phone) for every member in their directory
     // so future profile updates by other members NEVER affect this user's member list!
@@ -342,6 +386,68 @@ const createMember = async (req, res) => {
 
       const isActiveJoinedUser = Boolean(!existingMember.isUserDeleted && (existingMember.hasLoggedIn || existingMember.joinDate));
 
+      // Check if currentUser already has an unjoined no-email placeholder member with the same name
+      const placeholderMatches = await Member.find({
+        _id: { $in: currentUser.members, $ne: existingMember._id },
+        hasLoggedIn: { $ne: true },
+        joinDate: null,
+        $or: [{ email: "" }, { email: null }, { email: { $exists: false } }],
+      });
+      const matchingPlaceholder = placeholderMatches.find((ph) => {
+        const cName = getCustomMapValue(currentUser?.memberCustomNames, ph._id.toString());
+        const phEffective = capitalizeName(cName || ph.fullName || "").toLowerCase().trim();
+        return phEffective && phEffective === formattedFullName.toLowerCase().trim();
+      });
+
+      if (matchingPlaceholder) {
+        const merged = await mergePlaceholderIntoJoinedMember({
+          placeholderMember: matchingPlaceholder,
+          targetMember: existingMember,
+          currentUser,
+          fullName: formattedFullName,
+          phoneNumber,
+        });
+
+        if (!isActiveJoinedUser) {
+          existingMember.isUserDeleted = false;
+          let invitedNow = false;
+          const inviteDate = new Date();
+          if (sendLink) {
+            const { emailResult } = await deliverMemberInvite({
+              member: existingMember,
+              inviterId: currentUser._id,
+              appUrl: getAppUrl(req),
+              inviteDate,
+            });
+            if (emailResult.success) {
+              invitedNow = true;
+              currentUser.memberInviteDates.set(existingMember._id.toString(), inviteDate);
+              await currentUser.save();
+            }
+          }
+          await existingMember.save();
+          merged.data.inviteSent = invitedNow;
+          merged.data.lastInviteSentAt = invitedNow ? inviteDate : null;
+          return res.status(200).json({
+            success: true,
+            data: merged.data,
+            alreadyRegistered: false,
+            merged: true,
+            message: invitedNow
+              ? `Member '${formattedFullName}' linked with existing entries and invited.`
+              : `Member '${formattedFullName}' linked with existing entries.`,
+          });
+        }
+
+        return res.status(200).json({
+          success: true,
+          data: merged.data,
+          alreadyRegistered: true,
+          merged: true,
+          message: `Member '${formattedFullName}' is already registered and was linked with your existing entries.`,
+        });
+      }
+
       const mIdStr = existingMember._id.toString();
       if (!currentUser.memberCustomNames) currentUser.memberCustomNames = new Map();
       if (!currentUser.memberCustomPhoneNumbers) currentUser.memberCustomPhoneNumbers = new Map();
@@ -445,17 +551,43 @@ const createMember = async (req, res) => {
     // Generate random secure password satisfying password requirements (length >= 8, mixed characters)
     const temporaryPassword = password && password.trim().length >= 6 ? password.trim() : generateSecurePassword();
 
-    const member = new Member({
-      fullName: formattedFullName,
-      phoneNumber: "", // NEVER set phoneNumber on member document so their personal profile starts clean
-      email: cleanEmail,
-      username: cleanUsername,
-      password: temporaryPassword, // pre-save hook in Member will hash it with bcrypt
-      invitedBy: req.user ? req.user._id : null,
-      createdBy: req.user ? req.user._id : null,
-      joinDate: null,
-      hasLoggedIn: false,
-    });
+    const currentUser = await getOrSyncCurrentUser(req.user);
+    let member = null;
+    if (currentUser && Array.isArray(currentUser.members) && currentUser.members.length > 0) {
+      const placeholderMatches = await Member.find({
+        _id: { $in: currentUser.members },
+        hasLoggedIn: { $ne: true },
+        joinDate: null,
+        $or: [{ email: "" }, { email: null }, { email: { $exists: false } }],
+      });
+      const matchingPlaceholder = placeholderMatches.find((ph) => {
+        const cName = getCustomMapValue(currentUser?.memberCustomNames, ph._id.toString());
+        const phEffective = capitalizeName(cName || ph.fullName || "").toLowerCase().trim();
+        return phEffective && phEffective === formattedFullName.toLowerCase().trim();
+      });
+      if (matchingPlaceholder) {
+        member = matchingPlaceholder;
+        member.fullName = formattedFullName;
+        member.email = cleanEmail;
+        if (!member.username) member.username = cleanUsername;
+        member.password = temporaryPassword;
+        if (!member.invitedBy && req.user) member.invitedBy = req.user._id;
+      }
+    }
+
+    if (!member) {
+      member = new Member({
+        fullName: formattedFullName,
+        phoneNumber: "", // NEVER set phoneNumber on member document so their personal profile starts clean
+        email: cleanEmail,
+        username: cleanUsername,
+        password: temporaryPassword, // pre-save hook in Member will hash it with bcrypt
+        invitedBy: req.user ? req.user._id : null,
+        createdBy: req.user ? req.user._id : null,
+        joinDate: null,
+        hasLoggedIn: false,
+      });
+    }
 
     // Check if invite link checkbox was checked
     if (sendLink) {
@@ -473,7 +605,6 @@ const createMember = async (req, res) => {
     await member.save();
 
     // Automatically add newly created/invited member to current user's members directory
-    const currentUser = await getOrSyncCurrentUser(req.user);
     if (currentUser) {
       if (!currentUser.members) currentUser.members = [];
       if (!currentUser.memberCustomNames) currentUser.memberCustomNames = new Map();

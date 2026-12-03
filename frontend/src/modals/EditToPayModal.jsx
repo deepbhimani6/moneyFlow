@@ -22,11 +22,13 @@ import {
 import CloseIcon from "@mui/icons-material/Close";
 import CallSplitIcon from "@mui/icons-material/CallSplit";
 import DateTimeField from "../components/DateTimeField";
+import MemberPickerField from "../components/MemberPickerField";
 import { toPayService } from "../services/api";
-import { toInputDateFormat, toInputTimeFormat, formatAmount, capitalizeName, capitalizeWordsInput } from "../utils/formatters";
+import { toInputDateFormat, toInputTimeFormat, formatAmount, capitalizeName } from "../utils/formatters";
 
 const EditToPayModal = ({ open, onClose, entry, onEntryUpdated }) => {
   const [forFromName, setForFromName] = useState("");
+  const [selectedMemberId, setSelectedMemberId] = useState(null);
   const [status, setStatus] = useState("Expense");
   const [paymentStatus, setPaymentStatus] = useState("Pending");
   const [amount, setAmount] = useState("");
@@ -58,7 +60,8 @@ const EditToPayModal = ({ open, onClose, entry, onEntryUpdated }) => {
 
   useEffect(() => {
     if (entry && open) {
-      setForFromName(capitalizeName(entry.fromName || entry.forFromName || ""));
+      setForFromName(capitalizeName(entry.toPay || entry.fromName || entry.forFromName || ""));
+      setSelectedMemberId(entry.memberId || null);
       setStatus(entry.type || entry.status || "Expense");
       setPaymentStatus(entry.paymentStatus || "Pending");
       setAmount(entry.amount !== undefined ? String(Math.trunc(entry.amount)) : "");
@@ -193,6 +196,7 @@ const EditToPayModal = ({ open, onClose, entry, onEntryUpdated }) => {
       const payload = {
         fromName: formattedForFromName,
         forFromName: formattedForFromName,
+        memberId: !entry.isSplit ? selectedMemberId || undefined : undefined,
         type: status,
         status,
         paymentStatus: status === "Installment" ? "Paid" : paymentStatus,
@@ -309,9 +313,17 @@ const EditToPayModal = ({ open, onClose, entry, onEntryUpdated }) => {
           )}
 
           {/* 1. Member Name */}
-          <TextField
-            label="Member Name"
-            value={forFromName}
+          <MemberPickerField
+            open={open}
+            resetKey={entry?._id || ""}
+            disabled={isSplit}
+            valueName={forFromName}
+            selectedMemberId={selectedMemberId}
+            onMemberChange={(nameVal, memberIdVal) => {
+              setForFromName(nameVal);
+              setSelectedMemberId(memberIdVal);
+              if (errors.forFromName) setErrors((prev) => ({ ...prev, forFromName: false }));
+            }}
             inputRef={memberInputRef}
             error={Boolean(errors.forFromName)}
             helperText={
@@ -323,15 +335,6 @@ const EditToPayModal = ({ open, onClose, entry, onEntryUpdated }) => {
                 ? "Participant name in this split group"
                 : ""
             }
-            onChange={(e) => {
-              setForFromName(capitalizeWordsInput(e.target.value));
-              if (errors.forFromName) setErrors((prev) => ({ ...prev, forFromName: false }));
-            }}
-            onBlur={() => setForFromName((prev) => capitalizeName(prev))}
-            inputProps={{ style: { textTransform: 'capitalize' } }}
-            fullWidth
-            required
-            disabled={isSplit}
           />
 
           {/* 2. Type: Expense, Loan, and Installment */}

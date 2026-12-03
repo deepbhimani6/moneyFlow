@@ -30,10 +30,27 @@ const resolveOrCreateMember = async (item, user) => {
     }
   }
 
-  // Look for existing member within user's contacts or created by this user
+  // Look for existing member within user's custom contact names or createdBy/members
   const escaped = memberName.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, "\\$&");
+  const nameRegex = new RegExp(`^${escaped}$`, "i");
+
+  if (user && user.memberCustomNames) {
+    const entries =
+      typeof user.memberCustomNames.entries === "function"
+        ? Array.from(user.memberCustomNames.entries())
+        : Object.entries(user.memberCustomNames);
+    for (const [mId, customVal] of entries) {
+      if (customVal && nameRegex.test(String(customVal).trim())) {
+        const matched = await Member.findById(mId).catch(() => null);
+        if (matched && String(matched._id) !== String(user._id)) {
+          return matched._id;
+        }
+      }
+    }
+  }
+
   let member = await Member.findOne({
-    fullName: { $regex: new RegExp(`^${escaped}$`, "i") },
+    fullName: { $regex: nameRegex },
     $or: [{ createdBy: user?._id }, { _id: { $in: user?.members || [] } }],
   });
 
