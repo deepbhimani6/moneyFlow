@@ -22,6 +22,7 @@ import LoginIcon from '@mui/icons-material/Login';
 import CloseIcon from '@mui/icons-material/Close';
 import AuthLayout from './AuthLayout';
 import { useAuth } from '../../context/AuthContext';
+import DeleteConfirmModal from '../../modals/DeleteConfirmModal';
 
 const getInitials = (name) => {
   if (!name) return 'MF';
@@ -35,6 +36,8 @@ const LoginPage = () => {
   const location = useLocation();
   const { login, accounts, switchAccount, removeAccount } = useAuth();
   const [quickSigningId, setQuickSigningId] = useState(null);
+  const [accountToRemove, setAccountToRemove] = useState(null);
+  const [removingAccount, setRemovingAccount] = useState(false);
 
   const searchParams = useMemo(() => new URLSearchParams(location.search), [location.search]);
   const emailParam = searchParams.get('email') || '';
@@ -257,17 +260,17 @@ const LoginPage = () => {
                     <CircularProgress size={18} />
                   ) : (
                     <Tooltip title="Remove saved account">
-                      <IconButton
-                        size="small"
-                        aria-label={`Remove ${accName}`}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          removeAccount(acc.id);
-                        }}
-                        sx={{ color: 'text.secondary', '&:hover': { color: 'error.main' } }}
-                      >
-                        <CloseIcon fontSize="small" />
-                      </IconButton>
+                        <IconButton
+                          size="small"
+                          aria-label={`Remove ${accName}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setAccountToRemove(acc);
+                          }}
+                          sx={{ color: 'text.secondary', '&:hover': { color: 'error.main' } }}
+                        >
+                          <CloseIcon fontSize="small" />
+                        </IconButton>
                     </Tooltip>
                   )}
                 </Box>
@@ -419,6 +422,34 @@ const LoginPage = () => {
           </Typography>
         </Box>
       </Box>
+
+      <DeleteConfirmModal
+        open={Boolean(accountToRemove)}
+        onClose={() => !removingAccount && setAccountToRemove(null)}
+        onConfirm={async () => {
+          if (!accountToRemove || removingAccount) return;
+          setRemovingAccount(true);
+          await removeAccount(accountToRemove.id);
+          setRemovingAccount(false);
+          setAccountToRemove(null);
+        }}
+        loading={removingAccount}
+        title="Remove Saved Account"
+        message={
+          <>
+            Are you sure you want to remove{' '}
+            <strong>
+              {accountToRemove?.user?.fullName ||
+                accountToRemove?.user?.username ||
+                accountToRemove?.user?.email ||
+                'this account'}
+            </strong>
+            {accountToRemove?.user?.email ? ` (${accountToRemove.user.email})` : ''} from quick sign in on this device?
+          </>
+        }
+        confirmText="Remove"
+        confirmColor="error"
+      />
     </AuthLayout>
   );
 };

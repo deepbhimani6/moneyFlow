@@ -15,16 +15,14 @@ import {
   CircularProgress,
 } from "@mui/material";
 import PersonIcon from "@mui/icons-material/Person";
-import LogoutIcon from "@mui/icons-material/Logout";
-import ManageAccountsIcon from "@mui/icons-material/ManageAccounts";
 import ArrowDropDownIcon from "@mui/icons-material/ArrowDropDown";
 import ChevronRightIcon from "@mui/icons-material/ChevronRight";
 import PersonAddAlt1Icon from "@mui/icons-material/PersonAddAlt1";
 import CloseIcon from "@mui/icons-material/Close";
 import SwapHorizIcon from "@mui/icons-material/SwapHoriz";
-import ExitToAppIcon from "@mui/icons-material/ExitToApp";
 import { useProfile } from "../context/ProfileContext";
 import { useAuth } from "../context/AuthContext";
+import DeleteConfirmModal from "../modals/DeleteConfirmModal";
 
 const getInitialsFromName = (name) => {
   if (!name) return "MF";
@@ -38,8 +36,6 @@ const HeaderProfileMenu = () => {
   const location = useLocation();
   const { profile, initials } = useProfile();
   const {
-    logout,
-    logoutAll,
     switchAccount,
     removeAccount,
     openAddAccountModal,
@@ -49,15 +45,11 @@ const HeaderProfileMenu = () => {
 
   const [anchorEl, setAnchorEl] = useState(null);
   const [switchingId, setSwitchingId] = useState(null);
+  const [accountToRemove, setAccountToRemove] = useState(null);
+  const [removing, setRemoving] = useState(false);
   const open = Boolean(anchorEl);
 
   const currentId = String(user?._id || profile?._id || "");
-  const currentEmail = (profile?.email || user?.email || "").toLowerCase().trim();
-  const isAdmin =
-    currentEmail === "deepbhimani6@gmail.com" ||
-    profile?.role === "Admin" ||
-    user?.role === "Admin";
-
   const otherAccounts = (accounts || []).filter((acc) => acc.id !== currentId);
   const hasMultipleAccounts = otherAccounts.length > 0;
 
@@ -92,9 +84,18 @@ const HeaderProfileMenu = () => {
     }
   };
 
-  const handleRemoveAccount = async (e, accountId) => {
+  const handleOpenRemoveConfirm = (e, acc) => {
     e.stopPropagation();
-    await removeAccount(accountId);
+    setAnchorEl(null);
+    setAccountToRemove(acc);
+  };
+
+  const handleConfirmRemove = async () => {
+    if (!accountToRemove || removing) return;
+    setRemoving(true);
+    await removeAccount(accountToRemove.id);
+    setRemoving(false);
+    setAccountToRemove(null);
   };
 
   const handleAddAccount = () => {
@@ -102,21 +103,11 @@ const HeaderProfileMenu = () => {
     openAddAccountModal({ mode: "login" });
   };
 
-  const handleLogoutCurrent = async () => {
-    setAnchorEl(null);
-    const res = await logout();
-    if (res?.switched) {
-      navigateSafelyAfterSwitch();
-    } else {
-      navigate("/login", { replace: true });
-    }
-  };
-
-  const handleLogoutAll = () => {
-    setAnchorEl(null);
-    logoutAll();
-    navigate("/login", { replace: true });
-  };
+  const removeTargetName =
+    accountToRemove?.user?.fullName ||
+    accountToRemove?.user?.username ||
+    accountToRemove?.user?.email ||
+    "this account";
 
   return (
     <>
@@ -370,7 +361,7 @@ const HeaderProfileMenu = () => {
                   <IconButton
                     size="small"
                     aria-label={`Remove ${accName}`}
-                    onClick={(e) => handleRemoveAccount(e, acc.id)}
+                    onClick={(e) => handleOpenRemoveConfirm(e, acc)}
                     sx={{
                       color: "text.secondary",
                       "&:hover": { color: "error.main", bgcolor: "rgba(211, 47, 47, 0.08)" },
@@ -434,83 +425,24 @@ const HeaderProfileMenu = () => {
           </Box>
           <ChevronRightIcon sx={{ color: "text.secondary", fontSize: 18, ml: 1, flexShrink: 0 }} />
         </MenuItem>
-
-        {isAdmin && (
-          <MenuItem
-            onClick={() => handleNavigate("/users")}
-            sx={{
-              py: 1.1,
-              px: 2,
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              "&:hover": { bgcolor: "rgba(25, 118, 210, 0.08)" },
-            }}
-          >
-            <Box sx={{ display: "flex", alignItems: "center", gap: 1.5, flex: 1, minWidth: 0 }}>
-              <ListItemIcon sx={{ color: "primary.main", minWidth: "auto" }}>
-                <ManageAccountsIcon fontSize="small" />
-              </ListItemIcon>
-              <ListItemText
-                primary="Manage Users"
-                secondary="Admin user directory"
-                primaryTypographyProps={{ fontWeight: 600, fontSize: "0.9rem" }}
-                secondaryTypographyProps={{ fontSize: "0.75rem" }}
-                sx={{ m: 0 }}
-              />
-            </Box>
-            <ChevronRightIcon sx={{ color: "text.secondary", fontSize: 18, ml: 1, flexShrink: 0 }} />
-          </MenuItem>
-        )}
-
-        <Divider sx={{ my: 0.5 }} />
-
-        <MenuItem
-          onClick={handleLogoutCurrent}
-          sx={{
-            py: 1.1,
-            px: 2,
-            display: "flex",
-            alignItems: "center",
-            gap: 1.5,
-            color: "error.main",
-            "&:hover": { bgcolor: "rgba(211, 47, 47, 0.08)" },
-          }}
-        >
-          <ListItemIcon sx={{ color: "error.main", minWidth: "auto" }}>
-            <LogoutIcon fontSize="small" />
-          </ListItemIcon>
-          <ListItemText
-            primary={hasMultipleAccounts ? "Sign Out of This Account" : "Sign Out"}
-            primaryTypographyProps={{ fontWeight: 600, fontSize: "0.88rem", color: "error.main" }}
-            sx={{ m: 0 }}
-          />
-        </MenuItem>
-
-        {hasMultipleAccounts && (
-          <MenuItem
-            onClick={handleLogoutAll}
-            sx={{
-              py: 1,
-              px: 2,
-              display: "flex",
-              alignItems: "center",
-              gap: 1.5,
-              color: "text.secondary",
-              "&:hover": { bgcolor: "rgba(211, 47, 47, 0.06)", color: "error.main" },
-            }}
-          >
-            <ListItemIcon sx={{ color: "inherit", minWidth: "auto" }}>
-              <ExitToAppIcon fontSize="small" />
-            </ListItemIcon>
-            <ListItemText
-              primary="Sign Out of All Accounts"
-              primaryTypographyProps={{ fontWeight: 600, fontSize: "0.84rem" }}
-              sx={{ m: 0 }}
-            />
-          </MenuItem>
-        )}
       </Menu>
+
+      {/* Confirm Account Removal Modal */}
+      <DeleteConfirmModal
+        open={Boolean(accountToRemove)}
+        onClose={() => !removing && setAccountToRemove(null)}
+        onConfirm={handleConfirmRemove}
+        loading={removing}
+        title="Remove Saved Account"
+        message={
+          <>
+            Are you sure you want to remove <strong>{removeTargetName}</strong>
+            {accountToRemove?.user?.email ? ` (${accountToRemove.user.email})` : ""} from quick switching on this device? You can sign back in anytime.
+          </>
+        }
+        confirmText="Remove"
+        confirmColor="error"
+      />
     </>
   );
 };
