@@ -1261,34 +1261,55 @@ const MembersPage = () => {
                       gap: 1,
                     }}
                   >
-                    {singleDeleteState.summary.entries.map((entry) => (
-                      <Box
-                        key={entry._id}
-                        sx={{
-                          display: "flex",
-                          justifyContent: "space-between",
-                          alignItems: "center",
-                          p: 1,
-                          bgcolor: "#ffffff",
-                          borderRadius: 1.5,
-                          border: "1px solid #e2e8f0",
-                        }}
-                      >
-                        <Box>
-                          <Typography variant="body2" sx={{ fontWeight: 600 }}>
-                            {formatDate(entry.date)} • {entry.type || entry.status || "Expense"}
+                    {singleDeleteState.summary.entries.map((entry) => {
+                      const isReceive = entry.directionType === "receive" || entry.direction === "To Receive";
+                      const directionLabel = entry.direction || (isReceive ? "To Receive" : "To Pay");
+                      return (
+                        <Box
+                          key={entry._id}
+                          sx={{
+                            display: "flex",
+                            justifyContent: "space-between",
+                            alignItems: "center",
+                            gap: 1.5,
+                            p: 1,
+                            bgcolor: "#ffffff",
+                            borderRadius: 1.5,
+                            border: "1px solid #e2e8f0",
+                          }}
+                        >
+                          <Box sx={{ minWidth: 0, flex: 1 }}>
+                            <Box sx={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 0.75, mb: 0.25 }}>
+                              <Chip
+                                label={directionLabel}
+                                size="small"
+                                variant="outlined"
+                                color={isReceive ? "primary" : "warning"}
+                                sx={{ height: 20, fontSize: "0.7rem", fontWeight: 700 }}
+                              />
+                              <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                                {formatDate(entry.date)} • {entry.type || entry.status || "Expense"}
+                              </Typography>
+                            </Box>
+                            {entry.description && (
+                              <Typography variant="caption" color="text.secondary" sx={{ display: "block" }}>
+                                {entry.description}
+                              </Typography>
+                            )}
+                          </Box>
+                          <Typography
+                            variant="body2"
+                            sx={{
+                              fontWeight: 700,
+                              color: isReceive ? "#0369a1" : "#c2410c",
+                              flexShrink: 0,
+                            }}
+                          >
+                            ₹ {formatAmount(entry.amount)}
                           </Typography>
-                          {entry.description && (
-                            <Typography variant="caption" color="text.secondary" sx={{ display: "block" }}>
-                              {entry.description}
-                            </Typography>
-                          )}
                         </Box>
-                        <Typography variant="body2" sx={{ fontWeight: 700, color: "text.primary" }}>
-                          ₹ {formatAmount(entry.amount)}
-                        </Typography>
-                      </Box>
-                    ))}
+                      );
+                    })}
                     {singleDeleteState.summary.entryCount > singleDeleteState.summary.entries.length && (
                       <Typography variant="caption" color="text.secondary" sx={{ textAlign: "center", pt: 0.5 }}>
                         ...and {singleDeleteState.summary.entryCount - singleDeleteState.summary.entries.length} more entry/entries

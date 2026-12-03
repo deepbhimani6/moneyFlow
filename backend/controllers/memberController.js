@@ -1066,7 +1066,18 @@ const getMemberEntriesSummary = async (req, res) => {
 
     const [receiveEntries, toPayEntries] = await Promise.all([Entry.find(entryQuery).sort({ date: -1, time: -1, createdAt: -1 }), ToPay.find(entryQuery).sort({ date: -1, time: -1, createdAt: -1 })]);
 
-    const allEntries = [...receiveEntries, ...toPayEntries].sort(compareEntriesLatestFirst);
+    const taggedReceive = receiveEntries.map((e) => ({
+      ...(e.toObject ? e.toObject() : e),
+      direction: "To Receive",
+      directionType: "receive",
+    }));
+    const taggedPay = toPayEntries.map((p) => ({
+      ...(p.toObject ? p.toObject() : p),
+      direction: "To Pay",
+      directionType: "pay",
+    }));
+
+    const allEntries = [...taggedReceive, ...taggedPay].sort(compareEntriesLatestFirst);
     const unsettledEntries = allEntries.filter(isUnsettledEntry);
 
     const { pendingReceiveAmount: pendingReceive, pendingPayAmount: pendingPay } = computeMemberPendingBalances(receiveEntries, toPayEntries);
