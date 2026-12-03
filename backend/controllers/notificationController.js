@@ -1,4 +1,21 @@
 const Notification = require('../models/Notification');
+const { normalizeDateToISO, normalizeTimeTo24h } = require('../utils/formatters');
+
+const compareNotificationsLatestFirst = (a, b) => {
+  const createdA = a?.createdAt ? new Date(a.createdAt).getTime() : 0;
+  const createdB = b?.createdAt ? new Date(b.createdAt).getTime() : 0;
+  if (createdA !== createdB) return createdB - createdA;
+
+  const dateA = normalizeDateToISO(a?.date);
+  const dateB = normalizeDateToISO(b?.date);
+  if (dateA !== dateB) return (dateB || '').localeCompare(dateA || '');
+
+  const timeA = normalizeTimeTo24h(a?.time);
+  const timeB = normalizeTimeTo24h(b?.time);
+  if (timeA !== timeB) return (timeB || '').localeCompare(timeA || '');
+
+  return String(b?._id || '').localeCompare(String(a?._id || ''));
+};
 
 // @desc    Get user notifications & unread count
 // @route   GET /api/notifications
@@ -14,12 +31,14 @@ const getNotifications = async (req, res) => {
 
     const [notifications, unreadCount, totalCount] = await Promise.all([
       Notification.find(filter)
-        .sort({ createdAt: -1 })
+        .sort({ createdAt: -1, _id: -1 })
         .limit(limit)
         .lean(),
       Notification.countDocuments({ userId: req.user._id, read: false }),
       Notification.countDocuments({ userId: req.user._id }),
     ]);
+
+    notifications.sort(compareNotificationsLatestFirst);
 
     res.json({
       success: true,

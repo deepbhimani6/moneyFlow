@@ -30,6 +30,22 @@ import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
 import { notificationService } from "../services/api";
 import { formatDate, formatTime } from "../utils/formatters";
 
+const compareNotificationsLatestFirst = (a, b) => {
+  const createdA = a?.createdAt ? new Date(a.createdAt).getTime() : 0;
+  const createdB = b?.createdAt ? new Date(b.createdAt).getTime() : 0;
+  if (createdA !== createdB) return createdB - createdA;
+
+  const dateA = String(a?.date || "");
+  const dateB = String(b?.date || "");
+  if (dateA !== dateB) return dateB.localeCompare(dateA);
+
+  const timeA = String(a?.time || "");
+  const timeB = String(b?.time || "");
+  if (timeA !== timeB) return timeB.localeCompare(timeA);
+
+  return String(b?._id || "").localeCompare(String(a?._id || ""));
+};
+
 const formatRelativeTime = (createdAt, fallbackDate, fallbackTime) => {
   if (createdAt) {
     const createdDate = new Date(createdAt);
@@ -105,7 +121,8 @@ const NotificationBell = () => {
       if (showLoading) setLoading(true);
       const res = await notificationService.getNotifications({ limit: 50 });
       if (res && res.success) {
-        setNotifications(res.data || []);
+        const sorted = [...(res.data || [])].sort(compareNotificationsLatestFirst);
+        setNotifications(sorted);
         setUnreadCount(res.unreadCount || 0);
       }
     } catch (err) {
@@ -189,9 +206,9 @@ const NotificationBell = () => {
     }
   };
 
-  const filteredNotifications = notifications.filter((n) =>
-    filterTab === 1 ? !n.read : true
-  );
+  const filteredNotifications = notifications
+    .filter((n) => (filterTab === 1 ? !n.read : true))
+    .sort(compareNotificationsLatestFirst);
 
   return (
     <>
