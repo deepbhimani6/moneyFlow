@@ -441,6 +441,35 @@ const theme = createTheme(baseTheme, {
         },
       },
     },
+    MuiChip: {
+      styleOverrides: {
+        root: {
+          display: "inline-flex",
+          alignItems: "center",
+          justifyContent: "center",
+          lineHeight: 1,
+          verticalAlign: "middle",
+        },
+        label: {
+          lineHeight: 1.15,
+          paddingTop: 0,
+          paddingBottom: 0,
+        },
+        labelSmall: {
+          lineHeight: 1.15,
+          paddingTop: 0,
+          paddingBottom: 0,
+        },
+        icon: {
+          marginTop: 0,
+          marginBottom: 0,
+        },
+        iconSmall: {
+          marginTop: 0,
+          marginBottom: 0,
+        },
+      },
+    },
   },
 });
 
