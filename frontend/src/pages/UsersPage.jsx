@@ -443,7 +443,7 @@ const UsersPage = () => {
               },
             }}
           >
-            <MenuItem onClick={handleOpenBulkDelete} sx={{ gap: 1.5, py: 1, color: "error.main" }}>
+            <MenuItem onClick={handleOpenBulkDelete} sx={{ gap: 1.5, color: "error.main" }}>
               <DeleteOutlineIcon fontSize="small" />
               <Typography variant="body2" sx={{ fontWeight: 500 }}>
                 Delete Selected Users

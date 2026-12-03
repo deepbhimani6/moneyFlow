@@ -246,12 +246,8 @@ const HeaderProfileMenu = () => {
         MenuListProps={{
           sx: {
             paddingBlock: "0 !important",
-            paddingTop: "0 !important",
-            paddingBottom: "0 !important",
             "& .MuiDivider-root": {
               margin: "0 !important",
-              marginTop: "0 !important",
-              marginBottom: "0 !important",
             },
           },
         }}
@@ -321,8 +317,6 @@ const HeaderProfileMenu = () => {
         <MenuItem
           onClick={() => handleNavigate("/profile")}
           sx={{
-            py: 1.2,
-            px: 2,
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
@@ -345,7 +339,7 @@ const HeaderProfileMenu = () => {
         </MenuItem>
 
         {/* 4th: hr without margin */}
-        <Divider sx={{ my: "0 !important" }} />
+        <Divider />
 
         {/* 5th: Saved other accounts list (line by line) */}
         {otherAccounts.map((acc) => {
@@ -359,8 +353,6 @@ const HeaderProfileMenu = () => {
               onClick={() => handleSwitchAccount(acc.id)}
               disabled={Boolean(switchingId)}
               sx={{
-                py: 1.1,
-                px: 2,
                 display: "flex",
                 alignItems: "center",
                 gap: 1.25,
@@ -420,8 +412,6 @@ const HeaderProfileMenu = () => {
           onClick={handleAddAccount}
           disabled={Boolean(switchingId)}
           sx={{
-            py: 1.2,
-            px: 2,
             display: "flex",
             alignItems: "center",
             gap: 1.25,
@@ -444,8 +434,6 @@ const HeaderProfileMenu = () => {
           onClick={handleOpenSignOutAllConfirm}
           disabled={Boolean(switchingId) || otherAccounts.length === 0}
           sx={{
-            py: 1.2,
-            px: 2,
             display: "flex",
             alignItems: "center",
             gap: 1.25,

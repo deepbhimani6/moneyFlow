@@ -164,9 +164,6 @@ const MemberPickerField = ({
                 display: "flex",
                 alignItems: "center",
                 gap: 1.5,
-                py: "6px !important",
-                px: "14px !important",
-                minHeight: "36px !important",
                 cursor: "pointer",
                 bgcolor: "rgba(25, 118, 210, 0.04)",
                 "&:hover": { bgcolor: "rgba(25, 118, 210, 0.12)" },
@@ -200,11 +197,6 @@ const MemberPickerField = ({
             component="li"
             {...props}
             key={option._id || option.fullName}
-            sx={{
-              py: "6px !important",
-              px: "14px !important",
-              minHeight: "36px !important",
-            }}
           >
             <Typography variant="body2" sx={{ fontWeight: 500, fontSize: "0.875rem" }}>
               {capitalizeName(option.fullName)}
