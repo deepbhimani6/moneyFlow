@@ -78,7 +78,7 @@ function MainAppLayout() {
           flexGrow: 1,
           width: { lg: `calc(100% - ${drawerWidth}px)` },
           maxWidth: '100%',
-          overflowX: 'hidden',
+          overflowX: 'clip',
           minHeight: '100vh',
           display: 'flex',
           flexDirection: 'column',
@@ -89,6 +89,8 @@ function MainAppLayout() {
           position="sticky"
           elevation={0}
           sx={{
+            top: 0,
+            zIndex: (t) => t.zIndex.appBar,
             bgcolor: 'background.paper',
             color: 'text.primary',
             borderBottom: '1px solid #e2e8f0',
