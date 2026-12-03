@@ -425,6 +425,22 @@ export const AuthProvider = ({ children }) => {
     setUser(null);
   }, []);
 
+  const removeOtherAccounts = useCallback(() => {
+    const activeId = getAccountId(user);
+    const currentAccounts = readSavedAccounts();
+    const otherCount = currentAccounts.filter((acc) => acc.id !== activeId).length;
+    const kept = activeId ? currentAccounts.filter((acc) => acc.id === activeId) : [];
+    writeSavedAccounts(kept);
+    setAccounts(kept);
+    if (otherCount > 0) {
+      triggerSwitchFeedback(
+        `Removed ${otherCount} other ${otherCount === 1 ? 'account' : 'accounts'} from this device.`,
+        'info'
+      );
+    }
+    return { success: true, removedCount: otherCount };
+  }, [user, triggerSwitchFeedback]);
+
   const removeAccount = useCallback(async (accountId) => {
     const targetId = String(accountId || '').trim();
     if (!targetId) return { success: false };
@@ -512,6 +528,7 @@ export const AuthProvider = ({ children }) => {
         register,
         switchAccount,
         removeAccount,
+        removeOtherAccounts,
         logout,
         logoutAll,
         clearActiveSession,

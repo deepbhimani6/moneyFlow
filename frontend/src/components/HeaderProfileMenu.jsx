@@ -36,7 +36,7 @@ const HeaderProfileMenu = () => {
   const location = useLocation();
   const { profile, initials } = useProfile();
   const {
-    logoutAll,
+    removeOtherAccounts,
     switchAccount,
     removeAccount,
     openAddAccountModal,
@@ -106,6 +106,7 @@ const HeaderProfileMenu = () => {
   };
 
   const handleOpenSignOutAllConfirm = () => {
+    if (otherAccounts.length === 0) return;
     setAnchorEl(null);
     setConfirmSignOutAll(true);
   };
@@ -113,10 +114,9 @@ const HeaderProfileMenu = () => {
   const handleConfirmSignOutAll = () => {
     if (signingOutAll) return;
     setSigningOutAll(true);
-    logoutAll();
+    removeOtherAccounts();
     setSigningOutAll(false);
     setConfirmSignOutAll(false);
-    navigate("/login", { replace: true });
   };
 
   const removeTargetName =
@@ -447,7 +447,7 @@ const HeaderProfileMenu = () => {
         {/* 7th: Sign Out of All Accounts button */}
         <MenuItem
           onClick={handleOpenSignOutAllConfirm}
-          disabled={Boolean(switchingId)}
+          disabled={Boolean(switchingId) || otherAccounts.length === 0}
           sx={{
             py: 1.2,
             px: 2,
@@ -486,7 +486,7 @@ const HeaderProfileMenu = () => {
         confirmColor="error"
       />
 
-      {/* Confirm Sign Out of All Accounts Modal */}
+      {/* Confirm Sign Out of All Other Accounts Modal */}
       <DeleteConfirmModal
         open={confirmSignOutAll}
         onClose={() => !signingOutAll && setConfirmSignOutAll(false)}
@@ -495,7 +495,11 @@ const HeaderProfileMenu = () => {
         title="Sign Out of All Accounts"
         message={
           <>
-            Are you sure you want to sign out and remove all saved accounts ({Math.max(1, (accounts || []).length)}) from this device? You will need to sign in again to access your accounts.
+            Are you sure you want to remove all{" "}
+            <strong>
+              {otherAccounts.length} other saved {otherAccounts.length === 1 ? "account" : "accounts"}
+            </strong>{" "}
+            from this device? Your current active account (<strong>{profile?.fullName || profile?.email || "Active"}</strong>) will stay signed in.
           </>
         }
         confirmText="Sign Out All"
