@@ -318,7 +318,7 @@ const HeaderProfileMenu = () => {
         </Box>
 
         {/* 2nd: hr without margin */}
-        <Divider sx={{ m: "0 !important", my: "0 !important" }} />
+        <Divider sx={{ my: "0 !important" }} />
 
         {/* 3rd: My Profile menu */}
         <MenuItem
@@ -348,7 +348,7 @@ const HeaderProfileMenu = () => {
         </MenuItem>
 
         {/* 4th: hr without margin */}
-        <Divider sx={{ m: "0 !important", my: "0 !important" }} />
+        <Divider sx={{ my: "0 !important" }} />
 
         {/* 5th: Saved other accounts list (line by line) */}
         {otherAccounts.map((acc) => {
