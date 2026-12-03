@@ -119,9 +119,15 @@ const theme = createTheme(baseTheme, {
     MuiInputLabel: {
       styleOverrides: {
         root: {
+          "&.MuiInputLabel-outlined:not(.MuiInputLabel-sizeSmall):not(.MuiInputLabel-shrink)": {
+            transform: "translate(14px, 14px) scale(1)",
+          },
           [baseTheme.breakpoints.down("sm")]: {
             fontSize: "0.875rem",
             transform: "translate(14px, 12px) scale(1)",
+            "&.MuiInputLabel-outlined:not(.MuiInputLabel-sizeSmall):not(.MuiInputLabel-shrink)": {
+              transform: "translate(14px, 12px) scale(1)",
+            },
             "&.MuiInputLabel-shrink": {
               transform: "translate(14px, -9px) scale(0.75)",
             },
@@ -163,6 +169,14 @@ const theme = createTheme(baseTheme, {
         },
         input: {
           minWidth: 0,
+          paddingTop: "14px",
+          paddingBottom: "14px",
+          paddingBlock: "14px",
+          "&.MuiInputBase-inputSizeSmall": {
+            paddingTop: "8.5px",
+            paddingBottom: "8.5px",
+            paddingBlock: "8.5px",
+          },
           "&.MuiInputBase-inputAdornedStart": {
             paddingLeft: "0 !important",
           },
@@ -185,6 +199,21 @@ const theme = createTheme(baseTheme, {
             },
           },
         },
+        multiline: {
+          paddingTop: "14px",
+          paddingBottom: "14px",
+          paddingBlock: "14px",
+          "&.MuiInputBase-sizeSmall": {
+            paddingTop: "8.5px",
+            paddingBottom: "8.5px",
+            paddingBlock: "8.5px",
+          },
+          [baseTheme.breakpoints.down("sm")]: {
+            paddingTop: "12px",
+            paddingBottom: "12px",
+            paddingBlock: "12px",
+          },
+        },
         inputAdornedStart: {
           paddingLeft: "0 !important",
         },
@@ -195,6 +224,7 @@ const theme = createTheme(baseTheme, {
           boxShadow: "none !important",
         },
         inputMultiline: {
+          padding: "0 !important",
           minHeight: "60px",
           boxSizing: "border-box",
         },
@@ -213,6 +243,14 @@ const theme = createTheme(baseTheme, {
     MuiSelect: {
       styleOverrides: {
         select: {
+          paddingTop: "14px",
+          paddingBottom: "14px",
+          paddingBlock: "14px",
+          "&.MuiInputBase-inputSizeSmall": {
+            paddingTop: "8.5px",
+            paddingBottom: "8.5px",
+            paddingBlock: "8.5px",
+          },
           [baseTheme.breakpoints.down("sm")]: {
             paddingTop: "12px !important",
             paddingBottom: "12px !important",
@@ -245,6 +283,16 @@ const theme = createTheme(baseTheme, {
     MuiAutocomplete: {
       styleOverrides: {
         root: {
+          "& .MuiOutlinedInput-root:not(.MuiInputBase-sizeSmall) .MuiAutocomplete-input": {
+            paddingTop: "5px",
+            paddingBottom: "5px",
+            paddingBlock: "5px",
+            [baseTheme.breakpoints.down("sm")]: {
+              paddingTop: "3px !important",
+              paddingBottom: "3px !important",
+              paddingBlock: "3px !important",
+            },
+          },
           "& .MuiAutocomplete-listbox": {
             padding: "4px 0",
           },
