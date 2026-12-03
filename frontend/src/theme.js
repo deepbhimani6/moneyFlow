@@ -451,12 +451,12 @@ const theme = createTheme(baseTheme, {
           verticalAlign: "middle",
         },
         label: {
-          lineHeight: 1.15,
+          lineHeight: 1,
           paddingTop: 0,
           paddingBottom: 0,
         },
         labelSmall: {
-          lineHeight: 1.15,
+          lineHeight: 1,
           paddingTop: 0,
           paddingBottom: 0,
         },
