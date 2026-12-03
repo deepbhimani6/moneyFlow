@@ -38,12 +38,12 @@ export const ProfileProvider = ({ children }) => {
   useEffect(() => {
     if (authUser) {
       setProfile((prev) => {
-        // If switched to a different user, replace with authUser
-        if (
+        const isDifferentUser =
           !prev ||
-          (authUser._id && prev._id && prev._id !== authUser._id) ||
-          (authUser.email && prev.email && prev.email.toLowerCase() !== (prev.email || '').toLowerCase())
-        ) {
+          (authUser._id && prev._id && String(prev._id) !== String(authUser._id)) ||
+          (authUser.email && prev.email && prev.email.toLowerCase() !== authUser.email.toLowerCase());
+        if (isDifferentUser) {
+          localStorage.setItem('moneyflow_profile', JSON.stringify(authUser));
           return authUser;
         }
         return { ...prev, ...authUser };
@@ -56,12 +56,20 @@ export const ProfileProvider = ({ children }) => {
 
   const fetchProfile = useCallback(async () => {
     const token = localStorage.getItem('moneyflow_token');
+    const targetUserId = authUser?._id ? String(authUser._id) : null;
     if (!token) return;
 
     try {
       setLoading(true);
       setError(null);
       const res = await profileService.getProfile();
+      // Guard against stale async response if user switched accounts mid-request
+      const currentRawUser = localStorage.getItem('moneyflow_user');
+      const currentUserId = currentRawUser ? String(JSON.parse(currentRawUser)?._id || '') : null;
+      if (targetUserId && currentUserId && targetUserId !== currentUserId) {
+        return;
+      }
+
       if (res.success && res.data) {
         setProfile(res.data);
         localStorage.setItem('moneyflow_profile', JSON.stringify(res.data));
@@ -75,7 +83,7 @@ export const ProfileProvider = ({ children }) => {
     } finally {
       setLoading(false);
     }
-  }, [updateCurrentUser]);
+  }, [authUser?._id, updateCurrentUser]);
 
   const updateProfile = useCallback(async (updatedData) => {
     try {

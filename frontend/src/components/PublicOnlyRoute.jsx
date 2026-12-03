@@ -4,11 +4,12 @@ import { Box, CircularProgress } from '@mui/material';
 import { useAuth } from '../context/AuthContext';
 
 const PublicOnlyRoute = ({ children }) => {
-  const { isAuthenticated, loading, logout } = useAuth();
+  const { isAuthenticated, loading, user, clearActiveSession } = useAuth();
   const location = useLocation();
   const initialCheckRef = useRef(true);
 
-  // If opening from email with a pre-existing session in storage, clear it ONCE on initial mount only
+  // If opening from email with a pre-existing session in storage, clear active session ONCE on initial mount
+  // unless AuthContext already matched and activated the exact saved account for that email.
   useEffect(() => {
     if (initialCheckRef.current) {
       initialCheckRef.current = false;
@@ -19,9 +20,13 @@ const PublicOnlyRoute = ({ children }) => {
         searchParams.get('mail') === 'true' ||
         searchParams.get('invited') === 'true' ||
         searchParams.get('invite') === 'true';
+      const emailParam = (searchParams.get('email') || '').toLowerCase().trim();
+      const isInvite = searchParams.get('invited') === 'true' || searchParams.get('invite') === 'true';
+      const matchesCurrent =
+        !isInvite && emailParam && (user?.email || '').toLowerCase().trim() === emailParam;
 
-      if (isFromMail && localStorage.getItem('moneyflow_token')) {
-        logout();
+      if (isFromMail && !matchesCurrent && localStorage.getItem('moneyflow_token')) {
+        clearActiveSession();
       }
     }
   }, []); // Run ONCE on mount, NEVER when isAuthenticated changes after login

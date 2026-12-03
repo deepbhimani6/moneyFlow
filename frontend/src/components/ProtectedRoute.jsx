@@ -5,7 +5,7 @@ import AccountBalanceWalletIcon from '@mui/icons-material/AccountBalanceWallet';
 import { useAuth } from '../context/AuthContext';
 
 const ProtectedRoute = ({ children }) => {
-  const { isAuthenticated, loading, logout } = useAuth();
+  const { isAuthenticated, loading, user, accounts, switchAccount, clearActiveSession } = useAuth();
   const location = useLocation();
 
   const searchParams = new URLSearchParams(location.search);
@@ -16,11 +16,24 @@ const ProtectedRoute = ({ children }) => {
     searchParams.get('invited') === 'true' ||
     searchParams.get('invite') === 'true';
 
-  if (isFromMail) {
-    if (localStorage.getItem('moneyflow_token')) {
-      logout();
+  const emailParam = (searchParams.get('email') || '').toLowerCase().trim();
+  const isInvite = searchParams.get('invited') === 'true' || searchParams.get('invite') === 'true';
+  const matchedSaved =
+    !isInvite && emailParam
+      ? accounts?.find((acc) => (acc.user?.email || '').toLowerCase().trim() === emailParam)
+      : null;
+  const alreadyMatchedActive =
+    Boolean(isAuthenticated && matchedSaved && String(user?._id) === matchedSaved.id);
+
+  useEffect(() => {
+    if (isFromMail && matchedSaved && !alreadyMatchedActive) {
+      switchAccount(matchedSaved.id);
+    } else if (isFromMail && !matchedSaved && localStorage.getItem('moneyflow_token')) {
+      clearActiveSession();
     }
-    const emailParam = searchParams.get('email');
+  }, [isFromMail, matchedSaved, alreadyMatchedActive, switchAccount, clearActiveSession]);
+
+  if (isFromMail && !matchedSaved) {
     const invitedParam = searchParams.get('invited');
     const params = new URLSearchParams();
     params.set('from', 'mail');

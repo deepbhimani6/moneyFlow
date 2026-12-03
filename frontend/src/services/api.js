@@ -9,11 +9,13 @@ const api = axios.create({
   },
 });
 
-// Request Interceptor: Attach Bearer Token to all requests
+// Request Interceptor: Attach Bearer Token to all requests unless explicitly provided
 api.interceptors.request.use((config) => {
-  const token = localStorage.getItem('moneyflow_token');
-  if (token) {
-    config.headers.Authorization = `Bearer ${token}`;
+  if (!config.headers.Authorization) {
+    const token = localStorage.getItem('moneyflow_token');
+    if (token) {
+      config.headers.Authorization = `Bearer ${token}`;
+    }
   }
   return config;
 });
@@ -29,6 +31,12 @@ export const authService = {
   },
   getMe: async () => {
     const res = await api.get('/auth/me');
+    return res.data;
+  },
+  getMeWithToken: async (token) => {
+    const res = await api.get('/auth/me', {
+      headers: { Authorization: `Bearer ${token}` },
+    });
     return res.data;
   },
   forgotPassword: async (email) => {

@@ -13,17 +13,28 @@ import {
   CircularProgress,
   Link,
   Divider,
+  Avatar,
+  Tooltip,
 } from '@mui/material';
 import Visibility from '@mui/icons-material/Visibility';
 import VisibilityOff from '@mui/icons-material/VisibilityOff';
 import LoginIcon from '@mui/icons-material/Login';
+import CloseIcon from '@mui/icons-material/Close';
 import AuthLayout from './AuthLayout';
 import { useAuth } from '../../context/AuthContext';
+
+const getInitials = (name) => {
+  if (!name) return 'MF';
+  const parts = name.trim().split(/\s+/);
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+};
 
 const LoginPage = () => {
   const navigate = useNavigate();
   const location = useLocation();
-  const { login } = useAuth();
+  const { login, accounts, switchAccount, removeAccount } = useAuth();
+  const [quickSigningId, setQuickSigningId] = useState(null);
 
   const searchParams = useMemo(() => new URLSearchParams(location.search), [location.search]);
   const emailParam = searchParams.get('email') || '';
@@ -102,7 +113,9 @@ const LoginPage = () => {
     try {
       setLoading(true);
       setError('');
-      const res = await login(formData.identifier.trim(), formData.password);
+      const res = await login(formData.identifier.trim(), formData.password, {
+        rememberMe: formData.rememberMe,
+      });
 
       if (res.success) {
         const origin =
@@ -134,6 +147,31 @@ const LoginPage = () => {
     }
   };
 
+  const handleQuickSignIn = async (accountId) => {
+    if (loading || quickSigningId) return;
+    setError('');
+    setQuickSigningId(accountId);
+    const res = await switchAccount(accountId, { openModalOnReauth: false });
+    setQuickSigningId(null);
+
+    if (res?.success) {
+      const origin =
+        location.state?.from?.pathname && location.state.from.pathname !== '/login'
+          ? location.state.from.pathname
+          : '/dashboard';
+      navigate(origin, { replace: true });
+      return;
+    }
+
+    if (res?.requiresReauth && res?.identifier) {
+      setFormData((prev) => ({ ...prev, identifier: res.identifier, password: '' }));
+      setError(res.message || 'Session expired. Please enter your password.');
+      if (passwordRef.current) passwordRef.current.focus();
+    } else if (res?.message) {
+      setError(res.message);
+    }
+  };
+
   return (
     <AuthLayout
       title="Welcome Back"
@@ -150,6 +188,98 @@ const LoginPage = () => {
         <Alert severity="success" sx={{ mb: 2.5, borderRadius: 2 }} onClose={() => setSuccessMsg('')}>
           {successMsg}
         </Alert>
+      )}
+
+      {accounts && accounts.length > 0 && (
+        <Box sx={{ mb: 3 }}>
+          <Typography
+            variant="caption"
+            sx={{
+              display: 'block',
+              fontWeight: 700,
+              color: 'text.secondary',
+              textTransform: 'uppercase',
+              letterSpacing: '0.04em',
+              mb: 1,
+            }}
+          >
+            Quick Sign In (Saved Accounts)
+          </Typography>
+          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+            {accounts.map((acc) => {
+              const accName = acc.user?.fullName || acc.user?.username || 'User';
+              const accEmail = acc.user?.email || '';
+              const isSigning = quickSigningId === acc.id;
+              return (
+                <Box
+                  key={acc.id}
+                  onClick={() => handleQuickSignIn(acc.id)}
+                  sx={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 1.25,
+                    p: 1.25,
+                    borderRadius: 2,
+                    border: '1px solid #e2e8f0',
+                    bgcolor: 'rgba(25, 118, 210, 0.03)',
+                    cursor: quickSigningId ? 'wait' : 'pointer',
+                    transition: 'all 0.15s ease',
+                    '&:hover': {
+                      bgcolor: 'rgba(25, 118, 210, 0.08)',
+                      borderColor: 'rgba(25, 118, 210, 0.35)',
+                    },
+                  }}
+                >
+                  <Avatar
+                    sx={{
+                      width: 36,
+                      height: 36,
+                      bgcolor: acc.user?.avatarColor || 'primary.main',
+                      color: '#ffffff',
+                      fontWeight: 700,
+                      fontSize: '0.85rem',
+                      flexShrink: 0,
+                    }}
+                  >
+                    {getInitials(accName)}
+                  </Avatar>
+                  <Box sx={{ flex: 1, minWidth: 0 }}>
+                    <Typography variant="body2" sx={{ fontWeight: 700, textTransform: 'capitalize' }} noWrap>
+                      {accName}
+                    </Typography>
+                    {accEmail && (
+                      <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }} noWrap>
+                        {accEmail}
+                      </Typography>
+                    )}
+                  </Box>
+                  {isSigning ? (
+                    <CircularProgress size={18} />
+                  ) : (
+                    <Tooltip title="Remove saved account">
+                      <IconButton
+                        size="small"
+                        aria-label={`Remove ${accName}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          removeAccount(acc.id);
+                        }}
+                        sx={{ color: 'text.secondary', '&:hover': { color: 'error.main' } }}
+                      >
+                        <CloseIcon fontSize="small" />
+                      </IconButton>
+                    </Tooltip>
+                  )}
+                </Box>
+              );
+            })}
+          </Box>
+          <Divider sx={{ mt: 2.5 }}>
+            <Typography variant="caption" sx={{ color: 'text.secondary', px: 1 }}>
+              OR SIGN IN WITH CREDENTIALS
+            </Typography>
+          </Divider>
+        </Box>
       )}
 
       <Box component="form" onSubmit={handleSubmit} noValidate>

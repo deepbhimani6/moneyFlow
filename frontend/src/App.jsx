@@ -20,8 +20,10 @@ import HeaderProfileMenu from './components/HeaderProfileMenu';
 import NotificationBell from './components/NotificationBell';
 import MobileBottomNav from './components/MobileBottomNav';
 import InstallAppModal from './components/InstallAppModal';
+import AddAccountModal from './modals/AddAccountModal';
+import AppToast from './components/AppToast';
 import { useIsStandaloneApp, usePwaInstallPrompt } from './utils/pwa';
-import { AuthProvider } from './context/AuthContext';
+import { AuthProvider, useAuth } from './context/AuthContext';
 import { ProfileProvider } from './context/ProfileContext';
 import ProtectedRoute from './components/ProtectedRoute';
 import PublicOnlyRoute from './components/PublicOnlyRoute';
@@ -234,6 +236,23 @@ function MainAppLayout() {
   );
 }
 
+function AuthenticatedAppShell() {
+  const { user, switchFeedback, clearSwitchFeedback } = useAuth();
+
+  return (
+    <>
+      <MainAppLayout key={user?._id || 'active'} />
+      <AddAccountModal />
+      <AppToast
+        open={switchFeedback.open}
+        message={switchFeedback.message}
+        severity={switchFeedback.severity}
+        onClose={clearSwitchFeedback}
+      />
+    </>
+  );
+}
+
 function App() {
   return (
     <ThemeProvider theme={theme}>
@@ -296,7 +315,7 @@ function App() {
               path="/*"
               element={
                 <ProtectedRoute>
-                  <MainAppLayout />
+                  <AuthenticatedAppShell />
                 </ProtectedRoute>
               }
             />

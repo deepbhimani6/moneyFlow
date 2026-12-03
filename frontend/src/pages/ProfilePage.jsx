@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   Box,
   Card,
@@ -11,13 +12,22 @@ import {
   CircularProgress,
   InputAdornment,
   IconButton,
+  Chip,
+  Divider,
+  Tooltip,
 } from '@mui/material';
 import PersonIcon from '@mui/icons-material/Person';
 import SaveIcon from '@mui/icons-material/Save';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import Visibility from '@mui/icons-material/Visibility';
 import VisibilityOff from '@mui/icons-material/VisibilityOff';
+import SwapHorizIcon from '@mui/icons-material/SwapHoriz';
+import PersonAddAlt1Icon from '@mui/icons-material/PersonAddAlt1';
+import CloseIcon from '@mui/icons-material/Close';
+import LogoutIcon from '@mui/icons-material/Logout';
+import ExitToAppIcon from '@mui/icons-material/ExitToApp';
 import { useProfile } from '../context/ProfileContext';
+import { useAuth } from '../context/AuthContext';
 import AppToast from '../components/AppToast';
 import { capitalizeName, capitalizeWordsInput } from '../utils/formatters';
 
@@ -34,8 +44,27 @@ const AVATAR_COLORS = [
   '#455a64', // Blue Grey
 ];
 
+const getAccountInitials = (name) => {
+  if (!name) return 'MF';
+  const parts = name.trim().split(/\s+/);
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+};
+
 const ProfilePage = () => {
+  const navigate = useNavigate();
   const { profile, initials, updateProfile } = useProfile();
+  const {
+    user,
+    accounts,
+    maxAccounts,
+    switchAccount,
+    removeAccount,
+    openAddAccountModal,
+    logout,
+    logoutAll,
+  } = useAuth();
+  const [switchingAccountId, setSwitchingAccountId] = useState(null);
 
   const [formData, setFormData] = useState({
     fullName: '',
@@ -220,6 +249,28 @@ const ProfilePage = () => {
     }
   };
 
+  const currentAccountId = String(user?._id || profile?._id || '');
+  const hasMultipleAccounts = (accounts || []).length > 1;
+
+  const handleSwitchAccount = async (accountId) => {
+    if (switchingAccountId || accountId === currentAccountId) return;
+    setSwitchingAccountId(accountId);
+    await switchAccount(accountId);
+    setSwitchingAccountId(null);
+  };
+
+  const handleLogoutCurrent = async () => {
+    const res = await logout();
+    if (!res?.switched) {
+      navigate('/login', { replace: true });
+    }
+  };
+
+  const handleLogoutAll = () => {
+    logoutAll();
+    navigate('/login', { replace: true });
+  };
+
   return (
     <Box sx={{ p: { xs: 1.5, sm: 2.5, md: 3 }, maxWidth: 1200, mx: 'auto', width: '100%', boxSizing: 'border-box' }}>
       {/* Top Banner / Hero Card */}
@@ -278,6 +329,183 @@ const ProfilePage = () => {
               </Box>
             </Grid>
           </Grid>
+        </CardContent>
+      </Card>
+
+      {/* Saved Accounts & Quick Switch Card */}
+      <Card sx={{ mb: 3, borderRadius: 3 }}>
+        <CardContent sx={{ p: { xs: 2.5, sm: 3.5 } }}>
+          <Box
+            sx={{
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 1.5,
+              mb: 2,
+            }}
+          >
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+              <SwapHorizIcon color="primary" />
+              <Typography variant="h6" sx={{ fontWeight: 700 }}>
+                Saved Accounts & Quick Switch
+              </Typography>
+              <Chip
+                label={`${(accounts || []).length} / ${maxAccounts}`}
+                size="small"
+                variant="outlined"
+                color="primary"
+                sx={{ fontWeight: 700 }}
+              />
+            </Box>
+
+            <Button
+              variant="contained"
+              size="small"
+              startIcon={<PersonAddAlt1Icon />}
+              onClick={() => openAddAccountModal({ mode: 'login' })}
+              sx={{ textTransform: 'none', fontWeight: 600, borderRadius: 2 }}
+            >
+              Add Another Account
+            </Button>
+          </Box>
+
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+            Stay signed in to multiple MoneyFlow accounts on this device and switch between them in one click.
+          </Typography>
+
+          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.25 }}>
+            {(accounts && accounts.length > 0
+              ? accounts
+              : currentAccountId
+                ? [{ id: currentAccountId, user: profile || user }]
+                : []
+            ).map((acc) => {
+              const isActive = acc.id === currentAccountId;
+              const accName = acc.user?.fullName || acc.user?.username || 'User';
+              const accEmail = acc.user?.email || '';
+              const isSwitching = switchingAccountId === acc.id;
+
+              return (
+                <Box
+                  key={acc.id}
+                  onClick={() => !isActive && handleSwitchAccount(acc.id)}
+                  sx={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 1.5,
+                    p: 1.5,
+                    borderRadius: 2.5,
+                    border: isActive ? '1.5px solid #1976d2' : '1px solid #e2e8f0',
+                    bgcolor: isActive ? 'rgba(25, 118, 210, 0.05)' : '#ffffff',
+                    cursor: isActive ? 'default' : 'pointer',
+                    transition: 'all 0.15s ease',
+                    '&:hover': isActive
+                      ? {}
+                      : {
+                          bgcolor: 'rgba(25, 118, 210, 0.04)',
+                          borderColor: 'rgba(25, 118, 210, 0.4)',
+                        },
+                  }}
+                >
+                  <Avatar
+                    sx={{
+                      width: 40,
+                      height: 40,
+                      bgcolor: acc.user?.avatarColor || 'primary.main',
+                      color: '#ffffff',
+                      fontWeight: 700,
+                      fontSize: '0.95rem',
+                      flexShrink: 0,
+                    }}
+                  >
+                    {getAccountInitials(accName)}
+                  </Avatar>
+
+                  <Box sx={{ flex: 1, minWidth: 0 }}>
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+                      <Typography variant="subtitle2" sx={{ fontWeight: 700, textTransform: 'capitalize' }} noWrap>
+                        {accName}
+                      </Typography>
+                      {isActive && (
+                        <Chip
+                          label="Active"
+                          size="small"
+                          color="success"
+                          sx={{ height: 20, fontSize: '0.7rem', fontWeight: 700 }}
+                        />
+                      )}
+                    </Box>
+                    {accEmail && (
+                      <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }} noWrap>
+                        {accEmail}
+                      </Typography>
+                    )}
+                  </Box>
+
+                  {!isActive && (
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, flexShrink: 0 }}>
+                      <Button
+                        size="small"
+                        variant="outlined"
+                        disabled={Boolean(switchingAccountId)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleSwitchAccount(acc.id);
+                        }}
+                        sx={{ textTransform: 'none', fontWeight: 600, borderRadius: 2 }}
+                      >
+                        {isSwitching ? <CircularProgress size={16} /> : 'Switch'}
+                      </Button>
+                      <Tooltip title="Remove account from this device">
+                        <IconButton
+                          size="small"
+                          aria-label={`Remove ${accName}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            removeAccount(acc.id);
+                          }}
+                          sx={{
+                            color: 'text.secondary',
+                            '&:hover': { color: 'error.main', bgcolor: 'rgba(211, 47, 47, 0.08)' },
+                          }}
+                        >
+                          <CloseIcon fontSize="small" />
+                        </IconButton>
+                      </Tooltip>
+                    </Box>
+                  )}
+                </Box>
+              );
+            })}
+          </Box>
+
+          <Divider sx={{ my: 2 }} />
+
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.25, justifyContent: 'flex-end' }}>
+            <Button
+              variant="outlined"
+              color="error"
+              size="small"
+              startIcon={<LogoutIcon />}
+              onClick={handleLogoutCurrent}
+              sx={{ textTransform: 'none', fontWeight: 600, borderRadius: 2 }}
+            >
+              {hasMultipleAccounts ? 'Sign Out of This Account' : 'Sign Out'}
+            </Button>
+            {hasMultipleAccounts && (
+              <Button
+                variant="text"
+                color="error"
+                size="small"
+                startIcon={<ExitToAppIcon />}
+                onClick={handleLogoutAll}
+                sx={{ textTransform: 'none', fontWeight: 600, borderRadius: 2 }}
+              >
+                Sign Out of All Accounts
+              </Button>
+            )}
+          </Box>
         </CardContent>
       </Card>
 
