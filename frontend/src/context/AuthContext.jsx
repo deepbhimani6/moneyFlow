@@ -171,7 +171,8 @@ export const AuthProvider = ({ children }) => {
   const [accounts, setAccounts] = useState(initialState.accounts);
   const [token, setToken] = useState(initialState.token);
   const [user, setUser] = useState(initialState.user);
-  const [loading, setLoading] = useState(true);
+  // Render immediately when session is already cached locally (or absent); verify token in background
+  const [loading, setLoading] = useState(() => Boolean(initialState.token && !initialState.user));
 
   const [addAccountModal, setAddAccountModal] = useState({
     open: false,
@@ -233,6 +234,8 @@ export const AuthProvider = ({ children }) => {
     const checkAuth = async () => {
       const storedToken = localStorage.getItem(TOKEN_KEY);
       if (!storedToken) {
+        // Silently wake up backend while user is on Login/Register screen
+        fetch('/api/health').catch(() => {});
         if (isMounted) setLoading(false);
         return;
       }

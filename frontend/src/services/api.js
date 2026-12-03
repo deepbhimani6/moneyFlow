@@ -9,16 +9,59 @@ const api = axios.create({
   },
 });
 
-// Request Interceptor: Attach Bearer Token to all requests unless explicitly provided
-api.interceptors.request.use((config) => {
-  if (!config.headers.Authorization) {
-    const token = localStorage.getItem('moneyflow_token');
-    if (token) {
-      config.headers.Authorization = `Bearer ${token}`;
+let activeRequestCount = 0;
+const pendingListeners = new Set();
+
+const notifyPendingListeners = () => {
+  for (const listener of pendingListeners) {
+    try {
+      listener(activeRequestCount);
+    } catch {
+      // ignore listener errors
     }
   }
-  return config;
-});
+};
+
+export const subscribePendingRequests = (listener) => {
+  pendingListeners.add(listener);
+  listener(activeRequestCount);
+  return () => {
+    pendingListeners.delete(listener);
+  };
+};
+
+// Request Interceptor: Attach Bearer Token & track active requests
+api.interceptors.request.use(
+  (config) => {
+    activeRequestCount += 1;
+    notifyPendingListeners();
+    if (!config.headers.Authorization) {
+      const token = localStorage.getItem('moneyflow_token');
+      if (token) {
+        config.headers.Authorization = `Bearer ${token}`;
+      }
+    }
+    return config;
+  },
+  (error) => {
+    activeRequestCount = Math.max(0, activeRequestCount - 1);
+    notifyPendingListeners();
+    return Promise.reject(error);
+  }
+);
+
+api.interceptors.response.use(
+  (response) => {
+    activeRequestCount = Math.max(0, activeRequestCount - 1);
+    notifyPendingListeners();
+    return response;
+  },
+  (error) => {
+    activeRequestCount = Math.max(0, activeRequestCount - 1);
+    notifyPendingListeners();
+    return Promise.reject(error);
+  }
+);
 
 export const authService = {
   login: async (credentials) => {

@@ -57,6 +57,17 @@ export default defineConfig({
       },
     }),
   ],
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          'react-vendor': ['react', 'react-dom', 'react-router-dom'],
+          'mui-vendor': ['@mui/material', '@mui/icons-material', '@emotion/react', '@emotion/styled'],
+          'date-vendor': ['@mui/x-date-pickers', 'dayjs'],
+        },
+      },
+    },
+  },
   server: {
     port: 3000,
     proxy: {

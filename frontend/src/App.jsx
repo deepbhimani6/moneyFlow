@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom';
+import React, { useState, useEffect, Suspense, lazy } from 'react';
+import { Routes, Route, Navigate, useNavigate } from 'react-router-dom';
 import {
   Box,
   CssBaseline,
@@ -10,12 +10,14 @@ import {
   Button,
   IconButton,
   Tooltip,
+  CircularProgress,
 } from '@mui/material';
 import AccountBalanceWalletIcon from '@mui/icons-material/AccountBalanceWallet';
 import GetAppIcon from '@mui/icons-material/GetApp';
 import theme from './theme';
 import Sidebar from './components/Sidebar';
 import OnlineDetector from './components/OnlineDetector';
+import ServerWakeBanner from './components/ServerWakeBanner';
 import HeaderProfileMenu from './components/HeaderProfileMenu';
 import NotificationBell from './components/NotificationBell';
 import MobileBottomNav from './components/MobileBottomNav';
@@ -29,21 +31,35 @@ import { RealtimeProvider } from './context/RealtimeContext';
 import ProtectedRoute from './components/ProtectedRoute';
 import PublicOnlyRoute from './components/PublicOnlyRoute';
 
-// Auth Pages
-import LoginPage from './pages/auth/LoginPage';
-import RegisterPage from './pages/auth/RegisterPage';
-import ForgotPasswordPage from './pages/auth/ForgotPasswordPage';
-import ResetPasswordPage from './pages/auth/ResetPasswordPage';
+// Auth Pages (lazy-loaded)
+const LoginPage = lazy(() => import('./pages/auth/LoginPage'));
+const RegisterPage = lazy(() => import('./pages/auth/RegisterPage'));
+const ForgotPasswordPage = lazy(() => import('./pages/auth/ForgotPasswordPage'));
+const ResetPasswordPage = lazy(() => import('./pages/auth/ResetPasswordPage'));
 
-// Main App Pages
-import DashboardPage from './pages/DashboardPage';
-import ForSelfPage from './pages/ForSelfPage';
-import ToReceivePage from './pages/ToReceivePage';
-import ToPayPage from './pages/ToPayPage';
-import MembersPage from './pages/MembersPage';
-import MemberDetailPage from './pages/MemberDetailPage';
-import UsersPage from './pages/UsersPage';
-import ProfilePage from './pages/ProfilePage';
+// Main App Pages (lazy-loaded)
+const DashboardPage = lazy(() => import('./pages/DashboardPage'));
+const ForSelfPage = lazy(() => import('./pages/ForSelfPage'));
+const ToReceivePage = lazy(() => import('./pages/ToReceivePage'));
+const ToPayPage = lazy(() => import('./pages/ToPayPage'));
+const MembersPage = lazy(() => import('./pages/MembersPage'));
+const MemberDetailPage = lazy(() => import('./pages/MemberDetailPage'));
+const UsersPage = lazy(() => import('./pages/UsersPage'));
+const ProfilePage = lazy(() => import('./pages/ProfilePage'));
+
+const PageSuspenseFallback = () => (
+  <Box
+    sx={{
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      minHeight: '50vh',
+      width: '100%',
+    }}
+  >
+    <CircularProgress size={32} thickness={4} />
+  </Box>
+);
 
 const drawerWidth = 240;
 
@@ -208,20 +224,22 @@ function MainAppLayout() {
 
         {/* Active Screen Routes */}
         <Box sx={{ flexGrow: 1, pb: { xs: 9, lg: 2 } }}>
-          <Routes>
-            <Route path="/" element={<Navigate to="/dashboard" replace />} />
-            <Route path="/dashboard" element={<DashboardPage />} />
-            <Route path="/for-self" element={<ForSelfPage />} />
-            <Route path="/to-receive" element={<ToReceivePage />} />
-            <Route path="/entries" element={<Navigate to="/to-receive" replace />} />
-            <Route path="/to-pay" element={<ToPayPage />} />
-            <Route path="/borrowed" element={<Navigate to="/to-pay" replace />} />
-            <Route path="/members" element={<MembersPage />} />
-            <Route path="/members/:id" element={<MemberDetailPage />} />
-            <Route path="/users" element={<UsersPage />} />
-            <Route path="/profile" element={<ProfilePage />} />
-            <Route path="*" element={<Navigate to="/dashboard" replace />} />
-          </Routes>
+          <Suspense fallback={<PageSuspenseFallback />}>
+            <Routes>
+              <Route path="/" element={<Navigate to="/dashboard" replace />} />
+              <Route path="/dashboard" element={<DashboardPage />} />
+              <Route path="/for-self" element={<ForSelfPage />} />
+              <Route path="/to-receive" element={<ToReceivePage />} />
+              <Route path="/entries" element={<Navigate to="/to-receive" replace />} />
+              <Route path="/to-pay" element={<ToPayPage />} />
+              <Route path="/borrowed" element={<Navigate to="/to-pay" replace />} />
+              <Route path="/members" element={<MembersPage />} />
+              <Route path="/members/:id" element={<MemberDetailPage />} />
+              <Route path="/users" element={<UsersPage />} />
+              <Route path="/profile" element={<ProfilePage />} />
+              <Route path="*" element={<Navigate to="/dashboard" replace />} />
+            </Routes>
+          </Suspense>
         </Box>
 
         {/* Mobile Bottom Navigation Bar */}
@@ -266,8 +284,10 @@ function App() {
 
             {/* Online only alert indicator */}
             <OnlineDetector />
+            <ServerWakeBanner />
 
-            <Routes>
+            <Suspense fallback={<PageSuspenseFallback />}>
+              <Routes>
               {/* Public Auth Routes */}
               <Route
                 path="/login"
@@ -315,15 +335,16 @@ function App() {
               />
 
               {/* Protected App Routes */}
-              <Route
-                path="/*"
-                element={
-                  <ProtectedRoute>
-                    <AuthenticatedAppShell />
-                  </ProtectedRoute>
-                }
-              />
-            </Routes>
+                <Route
+                  path="/*"
+                  element={
+                    <ProtectedRoute>
+                      <AuthenticatedAppShell />
+                    </ProtectedRoute>
+                  }
+                />
+              </Routes>
+            </Suspense>
           </ProfileProvider>
         </RealtimeProvider>
       </AuthProvider>
