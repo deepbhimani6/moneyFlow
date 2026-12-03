@@ -19,7 +19,7 @@ import ArrowDropDownIcon from "@mui/icons-material/ArrowDropDown";
 import ChevronRightIcon from "@mui/icons-material/ChevronRight";
 import PersonAddAlt1Icon from "@mui/icons-material/PersonAddAlt1";
 import CloseIcon from "@mui/icons-material/Close";
-import SwapHorizIcon from "@mui/icons-material/SwapHoriz";
+import LogoutIcon from "@mui/icons-material/Logout";
 import { useProfile } from "../context/ProfileContext";
 import { useAuth } from "../context/AuthContext";
 import DeleteConfirmModal from "../modals/DeleteConfirmModal";
@@ -36,6 +36,7 @@ const HeaderProfileMenu = () => {
   const location = useLocation();
   const { profile, initials } = useProfile();
   const {
+    logoutAll,
     switchAccount,
     removeAccount,
     openAddAccountModal,
@@ -47,11 +48,12 @@ const HeaderProfileMenu = () => {
   const [switchingId, setSwitchingId] = useState(null);
   const [accountToRemove, setAccountToRemove] = useState(null);
   const [removing, setRemoving] = useState(false);
+  const [confirmSignOutAll, setConfirmSignOutAll] = useState(false);
+  const [signingOutAll, setSigningOutAll] = useState(false);
   const open = Boolean(anchorEl);
 
   const currentId = String(user?._id || profile?._id || "");
   const otherAccounts = (accounts || []).filter((acc) => acc.id !== currentId);
-  const hasMultipleAccounts = otherAccounts.length > 0;
 
   const handleClick = (event) => {
     setAnchorEl(event.currentTarget);
@@ -101,6 +103,20 @@ const HeaderProfileMenu = () => {
   const handleAddAccount = () => {
     setAnchorEl(null);
     openAddAccountModal({ mode: "login" });
+  };
+
+  const handleOpenSignOutAllConfirm = () => {
+    setAnchorEl(null);
+    setConfirmSignOutAll(true);
+  };
+
+  const handleConfirmSignOutAll = () => {
+    if (signingOutAll) return;
+    setSigningOutAll(true);
+    logoutAll();
+    setSigningOutAll(false);
+    setConfirmSignOutAll(false);
+    navigate("/login", { replace: true });
   };
 
   const removeTargetName =
@@ -227,6 +243,13 @@ const HeaderProfileMenu = () => {
         onClose={handleClose}
         transformOrigin={{ horizontal: "right", vertical: "top" }}
         anchorOrigin={{ horizontal: "right", vertical: "bottom" }}
+        MenuListProps={{
+          sx: {
+            paddingBlock: "0 !important",
+            paddingTop: "0 !important",
+            paddingBottom: "0 !important",
+          },
+        }}
         PaperProps={{
           elevation: 6,
           sx: {
@@ -240,7 +263,7 @@ const HeaderProfileMenu = () => {
           },
         }}
       >
-        {/* Active user preview header */}
+        {/* 1st: Current account profile */}
         <Box
           sx={{
             p: 2,
@@ -289,25 +312,40 @@ const HeaderProfileMenu = () => {
           </Box>
         </Box>
 
-        {/* Quick Account Switcher Section */}
-        <Box sx={{ px: 2, pt: 1.25, pb: 0.5, display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-          <Typography
-            variant="caption"
-            sx={{
-              fontWeight: 700,
-              color: "text.secondary",
-              textTransform: "uppercase",
-              letterSpacing: "0.04em",
-              display: "flex",
-              alignItems: "center",
-              gap: 0.5,
-            }}
-          >
-            <SwapHorizIcon sx={{ fontSize: 15 }} />
-            {hasMultipleAccounts ? "Switch Account" : "Accounts"}
-          </Typography>
-        </Box>
+        {/* 2nd: hr without margin */}
+        <Divider sx={{ m: 0 }} />
 
+        {/* 3rd: My Profile menu */}
+        <MenuItem
+          onClick={() => handleNavigate("/profile")}
+          sx={{
+            py: 1.2,
+            px: 2,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            "&:hover": { bgcolor: "rgba(25, 118, 210, 0.08)" },
+          }}
+        >
+          <Box sx={{ display: "flex", alignItems: "center", gap: 1.5, flex: 1, minWidth: 0 }}>
+            <ListItemIcon sx={{ color: "primary.main", minWidth: "auto" }}>
+              <PersonIcon fontSize="small" />
+            </ListItemIcon>
+            <ListItemText
+              primary="My Profile"
+              secondary="Manage account & profile"
+              primaryTypographyProps={{ fontWeight: 600, fontSize: "0.9rem" }}
+              secondaryTypographyProps={{ fontSize: "0.75rem" }}
+              sx={{ m: 0 }}
+            />
+          </Box>
+          <ChevronRightIcon sx={{ color: "text.secondary", fontSize: 18, ml: 1, flexShrink: 0 }} />
+        </MenuItem>
+
+        {/* 4th: hr without margin */}
+        <Divider sx={{ m: 0 }} />
+
+        {/* 5th: Saved other accounts list (line by line) */}
         {otherAccounts.map((acc) => {
           const accName = acc.user?.fullName || acc.user?.username || "User";
           const accEmail = acc.user?.email || "";
@@ -319,7 +357,7 @@ const HeaderProfileMenu = () => {
               onClick={() => handleSwitchAccount(acc.id)}
               disabled={Boolean(switchingId)}
               sx={{
-                py: 1,
+                py: 1.1,
                 px: 2,
                 display: "flex",
                 alignItems: "center",
@@ -375,11 +413,12 @@ const HeaderProfileMenu = () => {
           );
         })}
 
+        {/* 6th: Add another account button */}
         <MenuItem
           onClick={handleAddAccount}
           disabled={Boolean(switchingId)}
           sx={{
-            py: 1,
+            py: 1.2,
             px: 2,
             display: "flex",
             alignItems: "center",
@@ -393,41 +432,39 @@ const HeaderProfileMenu = () => {
           </ListItemIcon>
           <ListItemText
             primary="Add another account"
-            primaryTypographyProps={{ fontWeight: 600, fontSize: "0.86rem", color: "primary.main" }}
+            primaryTypographyProps={{ fontWeight: 600, fontSize: "0.88rem", color: "primary.main" }}
             sx={{ m: 0 }}
           />
         </MenuItem>
 
-        <Divider sx={{ my: 0.75 }} />
+        <Divider sx={{ m: 0 }} />
 
+        {/* 7th: Sign Out of All Accounts button */}
         <MenuItem
-          onClick={() => handleNavigate("/profile")}
+          onClick={handleOpenSignOutAllConfirm}
+          disabled={Boolean(switchingId)}
           sx={{
-            py: 1.1,
+            py: 1.2,
             px: 2,
             display: "flex",
             alignItems: "center",
-            justifyContent: "space-between",
-            "&:hover": { bgcolor: "rgba(25, 118, 210, 0.08)" },
+            gap: 1.25,
+            color: "error.main",
+            "&:hover": { bgcolor: "rgba(211, 47, 47, 0.08)" },
           }}
         >
-          <Box sx={{ display: "flex", alignItems: "center", gap: 1.5, flex: 1, minWidth: 0 }}>
-            <ListItemIcon sx={{ color: "primary.main", minWidth: "auto" }}>
-              <PersonIcon fontSize="small" />
-            </ListItemIcon>
-            <ListItemText
-              primary="My Profile"
-              secondary="Manage account & profile"
-              primaryTypographyProps={{ fontWeight: 600, fontSize: "0.9rem" }}
-              secondaryTypographyProps={{ fontSize: "0.75rem" }}
-              sx={{ m: 0 }}
-            />
-          </Box>
-          <ChevronRightIcon sx={{ color: "text.secondary", fontSize: 18, ml: 1, flexShrink: 0 }} />
+          <ListItemIcon sx={{ color: "error.main", minWidth: "auto" }}>
+            <LogoutIcon fontSize="small" />
+          </ListItemIcon>
+          <ListItemText
+            primary="Sign out of all accounts"
+            primaryTypographyProps={{ fontWeight: 600, fontSize: "0.88rem", color: "error.main" }}
+            sx={{ m: 0 }}
+          />
         </MenuItem>
       </Menu>
 
-      {/* Confirm Account Removal Modal */}
+      {/* Confirm Single Saved Account Removal Modal */}
       <DeleteConfirmModal
         open={Boolean(accountToRemove)}
         onClose={() => !removing && setAccountToRemove(null)}
@@ -441,6 +478,22 @@ const HeaderProfileMenu = () => {
           </>
         }
         confirmText="Remove"
+        confirmColor="error"
+      />
+
+      {/* Confirm Sign Out of All Accounts Modal */}
+      <DeleteConfirmModal
+        open={confirmSignOutAll}
+        onClose={() => !signingOutAll && setConfirmSignOutAll(false)}
+        onConfirm={handleConfirmSignOutAll}
+        loading={signingOutAll}
+        title="Sign Out of All Accounts"
+        message={
+          <>
+            Are you sure you want to sign out and remove all saved accounts ({Math.max(1, (accounts || []).length)}) from this device? You will need to sign in again to access your accounts.
+          </>
+        }
+        confirmText="Sign Out All"
         confirmColor="error"
       />
     </>
