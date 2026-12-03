@@ -795,24 +795,12 @@ const updateEntry = async (req, res) => {
       oldMemberId !== newMemberId || Boolean(existingRecipOwnerId && existingRecipOwnerId !== newMemberId);
 
     if (memberChanged) {
-      // 1. Remove old member's reciprocal ToPay entry
+      // 1. Remove old member's reciprocal ToPay entry and its linked notifications
       if (oldSplitGroupId) {
-        const oldRecipients = await ToPay.find({ splitGroupId: oldSplitGroupId, userId: { $ne: req.user._id } });
-        for (const recip of oldRecipients) {
-          await Notification.create({
-            userId: recip.userId,
-            creatorUserId: req.user._id,
-            creatorName: req.user.fullName || "A member",
-            title: "Entry Removed",
-            message: `${req.user.fullName || "A member"} reassigned or removed the ${oldType || "entry"} of ₹${recip.amount}.`,
-            entryType: oldType,
-            amount: recip.amount,
-            reason: "Updated by creator",
-            date: entry.date,
-            time: entry.time,
-          }).catch((e) => console.error("[Notification Error]:", e.message));
-        }
-        await ToPay.deleteMany({ splitGroupId: oldSplitGroupId, userId: { $ne: req.user._id } });
+        await Promise.all([
+          ToPay.deleteMany({ splitGroupId: oldSplitGroupId, userId: { $ne: req.user._id } }),
+          Notification.deleteMany({ splitGroupId: oldSplitGroupId, userId: { $ne: req.user._id } }),
+        ]);
       } else if (oldMemberId && oldMemberId !== String(req.user._id)) {
         await ToPay.deleteMany({
           userId: oldMemberId,
@@ -828,6 +816,23 @@ const updateEntry = async (req, res) => {
       const newLinkGroupId = isOtherRegisteredMember ? `sync_${crypto.randomBytes(6).toString("hex")}` : null;
       entry.splitGroupId = newLinkGroupId;
       await entry.save();
+
+      // Update creator's existing notification if linked to oldSplitGroupId
+      if (oldSplitGroupId) {
+        await Notification.updateMany(
+          { splitGroupId: oldSplitGroupId, userId: req.user._id },
+          {
+            $set: {
+              splitGroupId: newLinkGroupId,
+              message: `You added a ${entry.type} entry of ₹${entry.amount} for ${entry.fromReceive || "member"}.`,
+              entryType: entry.type,
+              amount: entry.amount,
+              date: entry.date,
+              time: entry.time,
+            },
+          }
+        ).catch(() => null);
+      }
 
       if (isOtherRegisteredMember) {
         await Member.findByIdAndUpdate(newMemberId, { $addToSet: { members: req.user._id } }).catch(() => null);
