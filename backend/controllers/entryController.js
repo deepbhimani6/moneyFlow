@@ -795,20 +795,48 @@ const updateEntry = async (req, res) => {
       oldMemberId !== newMemberId || Boolean(existingRecipOwnerId && existingRecipOwnerId !== newMemberId);
 
     if (memberChanged) {
-      // 1. Remove old member's reciprocal ToPay entry and its linked notifications
+      // 1. Notify old member ("Entry Deleted") and remove old member's reciprocal ToPay entry
       if (oldSplitGroupId) {
-        await Promise.all([
-          ToPay.deleteMany({ splitGroupId: oldSplitGroupId, userId: { $ne: req.user._id } }),
-          Notification.deleteMany({ splitGroupId: oldSplitGroupId, userId: { $ne: req.user._id } }),
-        ]);
+        const oldRecipients = await ToPay.find({ splitGroupId: oldSplitGroupId, userId: { $ne: req.user._id } });
+        for (const recip of oldRecipients) {
+          await Notification.create({
+            userId: recip.userId,
+            creatorUserId: req.user._id,
+            creatorName: req.user.fullName || "A member",
+            title: "Entry Deleted",
+            message: `${req.user.fullName || "A member"} deleted the ${oldType || "entry"} of ₹${recip.amount}.`,
+            entryType: oldType,
+            amount: recip.amount,
+            reason: "Deleted by creator",
+            date: entry.date,
+            time: entry.time,
+          }).catch((e) => console.error("[Notification Error]:", e.message));
+        }
+        await ToPay.deleteMany({ splitGroupId: oldSplitGroupId, userId: { $ne: req.user._id } });
       } else if (oldMemberId && oldMemberId !== String(req.user._id)) {
-        await ToPay.deleteMany({
+        const oldLegacyFilter = {
           userId: oldMemberId,
           memberId: req.user._id,
           amount: oldAmount,
           date: oldDate,
           splitGroupId: null,
-        });
+        };
+        const oldRecipients = await ToPay.find(oldLegacyFilter);
+        for (const recip of oldRecipients) {
+          await Notification.create({
+            userId: recip.userId,
+            creatorUserId: req.user._id,
+            creatorName: req.user.fullName || "A member",
+            title: "Entry Deleted",
+            message: `${req.user.fullName || "A member"} deleted the ${oldType || "entry"} of ₹${recip.amount}.`,
+            entryType: oldType,
+            amount: recip.amount,
+            reason: "Deleted by creator",
+            date: entry.date,
+            time: entry.time,
+          }).catch((e) => console.error("[Notification Error]:", e.message));
+        }
+        await ToPay.deleteMany(oldLegacyFilter);
       }
 
       // 2. Create fresh reciprocal ToPay entry for the new member (if another member)
