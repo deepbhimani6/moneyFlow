@@ -199,6 +199,12 @@ const ToReceivePage = () => {
     () => fetchEntries(true)
   );
 
+  useEffect(() => {
+    if (page > 0 && page * rowsPerPage >= sortedEntries.length) {
+      setPage(Math.max(0, Math.ceil(sortedEntries.length / rowsPerPage) - 1));
+    }
+  }, [sortedEntries.length, page, rowsPerPage]);
+
   const selectableEntries = useMemo(
     () => entries.filter((item) => item.canEdit !== false),
     [entries]

@@ -183,6 +183,12 @@ const ForSelfPage = () => {
     () => fetchEntries(true)
   );
 
+  useEffect(() => {
+    if (page > 0 && page * rowsPerPage >= sortedEntries.length) {
+      setPage(Math.max(0, Math.ceil(sortedEntries.length / rowsPerPage) - 1));
+    }
+  }, [sortedEntries.length, page, rowsPerPage]);
+
   const handleSelectAll = (e) => {
     if (e.target.checked) {
       setSelectedIds(entries.map((item) => item._id));

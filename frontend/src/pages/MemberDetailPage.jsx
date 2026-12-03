@@ -425,6 +425,8 @@ const MemberDetailPage = () => {
       const res = await memberService.getMemberEntriesDetail(id);
       if (res.success) {
         setData(res.data);
+        const validIds = new Set((res.data?.entries || []).map((e) => e._id));
+        setSelectedIds((prev) => prev.filter((item) => validIds.has(item)));
       }
     } catch (err) {
       console.error("Error fetching member details:", err);

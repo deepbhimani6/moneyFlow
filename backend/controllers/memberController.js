@@ -1133,6 +1133,12 @@ const autoSettleMemberEntriesIfBalanced = async (reqUserId, currentUser, member)
       );
     }
 
+    emitToUsers([reqUserId, memberDoc._id], {
+      type: "sync",
+      actorUserId: reqUserId,
+      scopes: ["to-receive", "to-pay", "dashboard", "members"],
+    });
+
     return {
       settled: true,
       pendingReceive: 0,

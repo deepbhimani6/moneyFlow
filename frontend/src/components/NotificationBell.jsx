@@ -326,7 +326,7 @@ const NotificationBell = () => {
                 <IconButton
                   size="small"
                   onClick={handleEnableBrowserAlerts}
-                  sx={{ color: "#0284c7", p: 0.5 }}
+                  sx={{ color: "#1976d2", p: 0.5 }}
                 >
                   <NotificationsActiveIcon fontSize="small" />
                 </IconButton>
