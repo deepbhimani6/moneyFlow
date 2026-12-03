@@ -136,6 +136,7 @@ const FilterToPayModal = ({ open, onClose, currentFilters, onApplyFilters, onRes
             <MenuItem value="All">All Types</MenuItem>
             <MenuItem value="Expense">Expense</MenuItem>
             <MenuItem value="Loan">Loan</MenuItem>
+            <MenuItem value="Installment">Installment</MenuItem>
           </Select>
         </FormControl>
 

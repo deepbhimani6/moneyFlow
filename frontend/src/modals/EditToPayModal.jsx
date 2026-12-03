@@ -195,7 +195,7 @@ const EditToPayModal = ({ open, onClose, entry, onEntryUpdated }) => {
         forFromName: formattedForFromName,
         type: status,
         status,
-        paymentStatus,
+        paymentStatus: status === "Installment" ? "Paid" : paymentStatus,
         amount: numericAmount,
         totalAmount: entry.isSplit ? parseFloat(totalAmount) || undefined : undefined,
         splitMode: entry.isSplit ? splitMode : undefined,
@@ -334,14 +334,20 @@ const EditToPayModal = ({ open, onClose, entry, onEntryUpdated }) => {
             disabled={isSplit}
           />
 
-          {/* 2. Type: Only Expense and Loan */}
+          {/* 2. Type: Expense, Loan, and Installment */}
           <FormControl fullWidth required disabled={isSplit}>
             <InputLabel id="edit-type-label" required>Type</InputLabel>
             <Select
               labelId="edit-type-label"
               value={status}
               label="Type"
-              onChange={(e) => setStatus(e.target.value)}
+              onChange={(e) => {
+                const next = e.target.value;
+                setStatus(next);
+                if (next === "Installment") {
+                  setPaymentStatus("Paid");
+                }
+              }}
             >
               {isSplit ? (
                 <MenuItem value={status}>{status}</MenuItem>
@@ -349,6 +355,7 @@ const EditToPayModal = ({ open, onClose, entry, onEntryUpdated }) => {
                 [
                   <MenuItem key="Expense" value="Expense">Expense</MenuItem>,
                   <MenuItem key="Loan" value="Loan">Loan</MenuItem>,
+                  <MenuItem key="Installment" value="Installment">Installment</MenuItem>,
                 ]
               )}
             </Select>
@@ -360,23 +367,27 @@ const EditToPayModal = ({ open, onClose, entry, onEntryUpdated }) => {
           </FormControl>
 
           {/* Status (Pending / Paid) */}
-          <FormControl fullWidth required disabled={Boolean(entry?.isAutoSettled)}>
+          <FormControl fullWidth required disabled={Boolean(entry?.isAutoSettled) || status === "Installment"}>
             <InputLabel id="edit-payment-status-label" required>Status</InputLabel>
             <Select
               labelId="edit-payment-status-label"
-              value={paymentStatus}
+              value={status === "Installment" ? "Paid" : paymentStatus}
               label="Status"
               onChange={(e) => setPaymentStatus(e.target.value)}
-              disabled={Boolean(entry?.isAutoSettled)}
+              disabled={Boolean(entry?.isAutoSettled) || status === "Installment"}
             >
               <MenuItem value="Pending">Pending</MenuItem>
               <MenuItem value="Paid">Paid</MenuItem>
             </Select>
-            {entry?.isAutoSettled && (
+            {entry?.isAutoSettled ? (
               <FormHelperText sx={{ color: "text.secondary" }}>
                 Status cannot be changed for auto-settled entries.
               </FormHelperText>
-            )}
+            ) : status === "Installment" ? (
+              <FormHelperText sx={{ color: "success.main", fontWeight: 600 }}>
+                Status is automatically set to Paid for Installment entries.
+              </FormHelperText>
+            ) : null}
           </FormControl>
 
           {/* 3. Amounts */}

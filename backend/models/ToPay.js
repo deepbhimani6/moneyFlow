@@ -31,7 +31,7 @@ const toPaySchema = new mongoose.Schema(
     },
     type: {
       type: String,
-      enum: ["Add Balance", "Expense", "Loan", "Paid", "Split", "To Pay"],
+      enum: ["Add Balance", "Expense", "Loan", "Paid", "Split", "To Pay", "Installment"],
       required: [true, "Type is required"],
       default: "Expense",
     },
@@ -143,6 +143,10 @@ toPaySchema.pre("validate", function () {
   }
   if (!this.entryCreator && this.payer) {
     this.entryCreator = this.payer;
+  }
+  if (this.type === "Installment") {
+    this.paymentStatus = "Paid";
+    this.status = "Installment";
   }
 });
 

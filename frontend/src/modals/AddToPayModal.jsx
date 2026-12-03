@@ -10,6 +10,7 @@ import {
   InputLabel,
   Select,
   MenuItem,
+  FormHelperText,
   Autocomplete,
   Box,
   Alert,
@@ -126,7 +127,7 @@ const AddToPayModal = ({ open, onClose, onEntryCreated }) => {
         names: [{ name: finalName, memberId: finalMemberId }],
         type,
         status: type,
-        paymentStatus: "Pending",
+        paymentStatus: type === "Installment" ? "Paid" : "Pending",
         amount: numericAmount,
         description,
         date,
@@ -344,13 +345,19 @@ const AddToPayModal = ({ open, onClose, onEntryCreated }) => {
             )}
           />
 
-          {/* 2. Type: Only Expense and Loan */}
+          {/* 2. Type: Expense, Loan, and Installment */}
           <FormControl fullWidth required>
             <InputLabel id="type-label" required>Type</InputLabel>
             <Select labelId="type-label" value={type} label="Type" onChange={(e) => setType(e.target.value)}>
               <MenuItem value="Expense">Expense</MenuItem>
               <MenuItem value="Loan">Loan</MenuItem>
+              <MenuItem value="Installment">Installment</MenuItem>
             </Select>
+            {type === "Installment" && (
+              <FormHelperText sx={{ color: "success.main", fontWeight: 600 }}>
+                Status will be automatically set to Paid and subtracted from this member&apos;s pending pay.
+              </FormHelperText>
+            )}
           </FormControl>
 
           {/* 3. Amount */}

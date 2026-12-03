@@ -91,7 +91,21 @@ const getDashboardStats = async (req, res) => {
       },
       { $group: { _id: null, total: { $sum: "$amount" } } },
     ]);
-    const pendingReceiveExpenses = pendingReceiveExpensesRes[0]?.total || 0;
+    const rawPendingReceiveExpenses = pendingReceiveExpensesRes[0]?.total || 0;
+
+    // Active (non-auto-settled) Installment entries in To Receive reduce Pending Receive Expenses
+    const receiveInstallmentRes = await Entry.aggregate([
+      {
+        $match: {
+          userId: userObjectId,
+          type: "Installment",
+          isAutoSettled: { $ne: true },
+        },
+      },
+      { $group: { _id: null, total: { $sum: "$amount" } } },
+    ]);
+    const receiveInstallments = receiveInstallmentRes[0]?.total || 0;
+    const pendingReceiveExpenses = Math.max(0, rawPendingReceiveExpenses - receiveInstallments);
 
     // Combined Pending Receive (Split, Loan & Expense (Status: Pending))
     const pendingReceiveTotal = pendingReceiveLoans + pendingReceiveExpenses;
@@ -123,7 +137,7 @@ const getDashboardStats = async (req, res) => {
     ]);
     const pendingPayLoans = pendingPayLoansRes[0]?.total || 0;
 
-    // 6. Pending Pay Expenses: from To Pay Type: Expenses, Split (Status: Pending)
+    // 6. Pending Pay Expenses: from To Pay Type: Expenses, Split (Status: Pending), minus active Installments
     const pendingPayExpensesRes = await ToPay.aggregate([
       {
         $match: {
@@ -151,17 +165,39 @@ const getDashboardStats = async (req, res) => {
       },
       { $group: { _id: null, total: { $sum: "$amount" } } },
     ]);
-    const pendingPayExpenses = pendingPayExpensesRes[0]?.total || 0;
+    const rawPendingPayExpenses = pendingPayExpensesRes[0]?.total || 0;
 
-    // To Pay (Loan & Expense & Split (Status: Paid))
+    // Active (non-auto-settled) Installment entries in To Pay reduce Dashboard "Pay Expenses"
+    const payInstallmentRes = await ToPay.aggregate([
+      {
+        $match: {
+          userId: userObjectId,
+          type: "Installment",
+          isAutoSettled: { $ne: true },
+        },
+      },
+      { $group: { _id: null, total: { $sum: "$amount" } } },
+    ]);
+    const payInstallments = payInstallmentRes[0]?.total || 0;
+    const pendingPayExpenses = Math.max(0, rawPendingPayExpenses - payInstallments);
+
+    // To Pay (Loan & Expense & Split (Status: Paid), plus non-auto-settled Installments)
     const toPayPaidRes = await ToPay.aggregate([
       {
         $match: {
           userId: userObjectId,
-          type: { $in: ["Loan", "Expense", "Expenses", "Split", "Paid"] },
           $or: [
-            { paymentStatus: "Paid" },
-            { status: "Paid" },
+            {
+              type: { $in: ["Loan", "Expense", "Expenses", "Split", "Paid"] },
+              $or: [
+                { paymentStatus: "Paid" },
+                { status: "Paid" },
+              ],
+            },
+            {
+              type: "Installment",
+              isAutoSettled: { $ne: true },
+            },
           ],
         },
       },

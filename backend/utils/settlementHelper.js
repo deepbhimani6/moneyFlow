@@ -9,7 +9,24 @@ const ToPay = require("../models/ToPay");
 const unsettleSettlementGroup = async (settlementGroupId) => {
   if (!settlementGroupId) return;
 
-  await Promise.all([Entry.updateMany({ settlementGroupId }, { $set: { paymentStatus: "Pending", status: "Pending", isAutoSettled: false, settlementGroupId: null } }), ToPay.updateMany({ settlementGroupId }, { $set: { paymentStatus: "Pending", status: "Pending", isAutoSettled: false, settlementGroupId: null } })]);
+  await Promise.all([
+    Entry.updateMany(
+      { settlementGroupId, type: { $ne: "Installment" } },
+      { $set: { paymentStatus: "Pending", status: "Pending", isAutoSettled: false, settlementGroupId: null } },
+    ),
+    Entry.updateMany(
+      { settlementGroupId, type: "Installment" },
+      { $set: { paymentStatus: "Received", status: "Installment", isAutoSettled: false, settlementGroupId: null } },
+    ),
+    ToPay.updateMany(
+      { settlementGroupId, type: { $ne: "Installment" } },
+      { $set: { paymentStatus: "Pending", status: "Pending", isAutoSettled: false, settlementGroupId: null } },
+    ),
+    ToPay.updateMany(
+      { settlementGroupId, type: "Installment" },
+      { $set: { paymentStatus: "Paid", status: "Installment", isAutoSettled: false, settlementGroupId: null } },
+    ),
+  ]);
 };
 
 /**
@@ -67,21 +84,25 @@ const handleAutoSettledEntryUpdate = async (oldEntry, newAmount, newMemberId = n
 
       let totalReceive = 0;
       for (const e of receiveEntries) {
-        if (String(e._id) === String(oldEntry._id)) {
-          totalReceive += Number(newAmount) || 0;
+        const amt = String(e._id) === String(oldEntry._id) ? Number(newAmount) || 0 : Number(e.amount) || 0;
+        if (e.type === "Installment") {
+          totalReceive -= amt;
         } else {
-          totalReceive += Number(e.amount) || 0;
+          totalReceive += amt;
         }
       }
+      totalReceive = Math.max(0, totalReceive);
 
       let totalPay = 0;
       for (const p of payEntries) {
-        if (String(p._id) === String(oldEntry._id)) {
-          totalPay += Number(newAmount) || 0;
+        const amt = String(p._id) === String(oldEntry._id) ? Number(newAmount) || 0 : Number(p.amount) || 0;
+        if (p.type === "Installment") {
+          totalPay -= amt;
         } else {
-          totalPay += Number(p.amount) || 0;
+          totalPay += amt;
         }
       }
+      totalPay = Math.max(0, totalPay);
 
       if (Math.abs(totalReceive - totalPay) < 0.01 && totalReceive > 0) {
         // Still balanced!

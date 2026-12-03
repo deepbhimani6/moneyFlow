@@ -43,6 +43,8 @@ const getTypeChip = (type) => {
       return <Chip label="Expense" size="small" color="error" variant="outlined" />;
     case "Loan":
       return <Chip label="Loan" size="small" color="warning" variant="outlined" />;
+    case "Installment":
+      return <Chip label="Installment" size="small" color="secondary" variant="outlined" />;
     case "Split":
       return <Chip icon={<CallSplitIcon sx={{ "&&": { fontSize: 16 } }} />} label="Split" size="small" color="info" variant="outlined" />;
     default:
@@ -334,6 +336,14 @@ const ToReceivePage = () => {
   };
 
   const handleToggleStatus = async (row) => {
+    if ((row.type || row.status) === "Installment") {
+      setSnackbar({
+        open: true,
+        message: "Installment entries are always Received.",
+        severity: "info",
+      });
+      return;
+    }
     if (row.isAutoSettled) {
       setSnackbar({
         open: true,
@@ -619,6 +629,12 @@ const ToReceivePage = () => {
                               {getStatusChip(row.paymentStatus, undefined, true)}
                             </span>
                           </Tooltip>
+                        ) : rowType === "Installment" ? (
+                          <Tooltip title="Installment entries are always Received">
+                            <span style={{ display: "inline-block", cursor: "not-allowed" }}>
+                              {getStatusChip(row.paymentStatus, undefined, true)}
+                            </span>
+                          </Tooltip>
                         ) : (
                           getStatusChip(row.paymentStatus, () => handleToggleStatus(row), false)
                         )}
@@ -877,6 +893,12 @@ const ToReceivePage = () => {
                         </Tooltip>
                       ) : row.isAutoSettled ? (
                         <Tooltip title="Status cannot be changed for auto-settled entries">
+                          <span style={{ display: "inline-block", cursor: "not-allowed" }}>
+                            {getStatusChip(row.paymentStatus, undefined, true)}
+                          </span>
+                        </Tooltip>
+                      ) : rowType === "Installment" ? (
+                        <Tooltip title="Installment entries are always Received">
                           <span style={{ display: "inline-block", cursor: "not-allowed" }}>
                             {getStatusChip(row.paymentStatus, undefined, true)}
                           </span>

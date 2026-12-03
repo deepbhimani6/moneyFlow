@@ -73,14 +73,14 @@ const getEntries = async (req, res) => {
     let query = { userId: req.user._id };
     const andConditions = [];
 
-    const targetType = type || (["Add Balance", "Expense", "Loan", "Split"].includes(status) ? status : null);
+    const targetType = type || (["Add Balance", "Expense", "Loan", "Split", "Installment"].includes(status) ? status : null);
     if (targetType && targetType !== "All") {
       andConditions.push({
         $or: [{ type: targetType }, { status: targetType }],
       });
     }
 
-    const filterStatus = paymentStatus || (["Received", "Pending"].includes(status) && !["Add Balance", "Expense", "Loan", "Split"].includes(status) ? status : null);
+    const filterStatus = paymentStatus || (["Received", "Pending"].includes(status) && !["Add Balance", "Expense", "Loan", "Split", "Installment"].includes(status) ? status : null);
     if (filterStatus && filterStatus !== "All") {
       andConditions.push({ paymentStatus: filterStatus });
     }
@@ -872,7 +872,7 @@ const bulkUpdateStatus = async (req, res) => {
     }
 
     const targetPaymentStatus = paymentStatus || (["Received", "Pending"].includes(status) && !isTypeUpdate ? status : null);
-    const targetType = type || (["Add Balance", "Expense", "Loan", "Split"].includes(status) || isTypeUpdate ? type || status : null);
+    const targetType = type || (["Add Balance", "Expense", "Loan", "Split", "Installment"].includes(status) || isTypeUpdate ? type || status : null);
 
     let finalValidEntries = validEntries;
     if (targetPaymentStatus) {
@@ -888,6 +888,21 @@ const bulkUpdateStatus = async (req, res) => {
           updatedCount: 0,
           skippedCount,
         });
+      }
+      if (targetPaymentStatus === "Pending") {
+        const installments = finalValidEntries.filter((e) => e.type === "Installment");
+        if (installments.length > 0) {
+          skippedCount += installments.length;
+          finalValidEntries = finalValidEntries.filter((e) => e.type !== "Installment");
+        }
+        if (finalValidEntries.length === 0) {
+          return res.status(400).json({
+            success: false,
+            message: "Installment entries always remain Received.",
+            updatedCount: 0,
+            skippedCount,
+          });
+        }
       }
     }
 

@@ -86,6 +86,14 @@ const MemberDetailPage = () => {
   };
 
   const handleToggleStatus = async (entry) => {
+    if (entry.type === "Installment") {
+      setSnackbar({
+        open: true,
+        message: "Installment entries always remain Paid/Received.",
+        severity: "info",
+      });
+      return;
+    }
     if (entry.isAutoSettled) {
       setSnackbar({
         open: true,
@@ -327,7 +335,15 @@ const MemberDetailPage = () => {
         label={entry.type || "Expense"}
         size="small"
         variant="outlined"
-        color={entry.type === "Loan" ? "warning" : entry.type === "Expense" ? "error" : "default"}
+        color={
+          entry.type === "Loan"
+            ? "warning"
+            : entry.type === "Expense"
+            ? "error"
+            : entry.type === "Installment"
+            ? "secondary"
+            : "default"
+        }
         sx={{ height: 24, fontSize: "0.74rem", fontWeight: 600 }}
       />
     );
@@ -336,8 +352,9 @@ const MemberDetailPage = () => {
   const renderStatusChip = (entry) => {
     const isPending = entry.paymentStatus === "Pending";
     const isAutoSettled = Boolean(entry.isAutoSettled);
+    const isInstallment = entry.type === "Installment";
     const isOtherCreator = entry.canEdit === false;
-    const canChangeStatus = !isOtherCreator && !isAutoSettled;
+    const canChangeStatus = !isOtherCreator && !isAutoSettled && !isInstallment;
 
     const chip = (
       <Chip
@@ -368,6 +385,16 @@ const MemberDetailPage = () => {
     if (isAutoSettled) {
       return (
         <Tooltip title="Status cannot be changed for auto-settled entries">
+          <span style={{ display: "inline-block", cursor: "not-allowed" }}>
+            {chip}
+          </span>
+        </Tooltip>
+      );
+    }
+
+    if (isInstallment) {
+      return (
+        <Tooltip title="Installment entries always remain Paid/Received">
           <span style={{ display: "inline-block", cursor: "not-allowed" }}>
             {chip}
           </span>

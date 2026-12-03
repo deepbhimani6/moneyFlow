@@ -113,6 +113,7 @@ const MemberDetailFilterModal = ({
             <MenuItem value="Expense">Expense</MenuItem>
             <MenuItem value="Loan">Loan</MenuItem>
             <MenuItem value="Split">Split</MenuItem>
+            <MenuItem value="Installment">Installment</MenuItem>
           </Select>
         </FormControl>
 

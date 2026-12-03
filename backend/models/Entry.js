@@ -31,7 +31,7 @@ const entrySchema = new mongoose.Schema(
     },
     type: {
       type: String,
-      enum: ["Add Balance", "Expense", "Loan", "Received", "Split"],
+      enum: ["Add Balance", "Expense", "Loan", "Received", "Split", "Installment"],
       required: [true, "Type is required"],
       default: "Expense",
     },
@@ -142,6 +142,10 @@ entrySchema.pre("validate", function () {
   }
   if (!this.entryCreator && this.receiver) {
     this.entryCreator = this.receiver;
+  }
+  if (this.type === "Installment") {
+    this.paymentStatus = "Received";
+    this.status = "Installment";
   }
 });
 

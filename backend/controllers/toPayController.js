@@ -73,14 +73,14 @@ const getToPayEntries = async (req, res) => {
     let query = { userId: req.user._id };
     const andConditions = [];
 
-    const targetType = type || (["Add Balance", "Expense", "Loan", "Split"].includes(status) ? status : null);
+    const targetType = type || (["Add Balance", "Expense", "Loan", "Split", "Installment"].includes(status) ? status : null);
     if (targetType && targetType !== "All") {
       andConditions.push({
         $or: [{ type: targetType }, { status: targetType }],
       });
     }
 
-    const filterStatus = paymentStatus || (["Paid", "Pending"].includes(status) && !["Add Balance", "Expense", "Loan", "Split"].includes(status) ? status : null);
+    const filterStatus = paymentStatus || (["Paid", "Pending"].includes(status) && !["Add Balance", "Expense", "Loan", "Split", "Installment"].includes(status) ? status : null);
     if (filterStatus && filterStatus !== "All") {
       andConditions.push({
         $or: [{ paymentStatus: filterStatus }, { status: filterStatus }],
@@ -191,8 +191,11 @@ const getToPayEntries = async (req, res) => {
 const createToPayEntry = async (req, res) => {
   try {
     const { names, status, type, paymentStatus, amount, date, time, includeMine, description } = req.body;
-    const entryType = type || (["Add Balance", "Expense", "Loan", "Split"].includes(status) ? status : "Expense");
-    const entryPaymentStatus = paymentStatus || (["Paid", "Pending"].includes(status) ? status : "Pending");
+    const entryType = type || (["Add Balance", "Expense", "Loan", "Split", "Installment"].includes(status) ? status : "Expense");
+    const entryPaymentStatus =
+      entryType === "Installment"
+        ? "Paid"
+        : paymentStatus || (["Paid", "Pending"].includes(status) ? status : "Pending");
 
     if (!names || (Array.isArray(names) && names.length === 0)) {
       return res.status(400).json({ success: false, message: "Member name is required." });
@@ -540,8 +543,11 @@ const updateToPayEntry = async (req, res) => {
       return res.status(404).json({ success: false, message: "Entry not found." });
     }
 
-    const nextType = type || (["Add Balance", "Expense", "Loan", "Split"].includes(status) ? status : entry.type);
-    const nextPaymentStatus = paymentStatus || (["Paid", "Pending"].includes(status) ? status : entry.paymentStatus);
+    const nextType = type || (["Add Balance", "Expense", "Loan", "Split", "Installment"].includes(status) ? status : entry.type);
+    const nextPaymentStatus =
+      nextType === "Installment"
+        ? "Paid"
+        : paymentStatus || (["Paid", "Pending"].includes(status) ? status : entry.paymentStatus);
 
     const isCreator = !entry.creatorUserId || String(entry.creatorUserId) === String(req.user._id);
 
@@ -739,7 +745,10 @@ const updateToPayEntry = async (req, res) => {
       entry.status = nextType;
     }
 
-    if (!groupUnsettled && nextPaymentStatus) {
+    if (nextType === "Installment") {
+      entry.paymentStatus = "Paid";
+      entry.status = "Installment";
+    } else if (!groupUnsettled && nextPaymentStatus) {
       entry.paymentStatus = nextPaymentStatus;
       entry.status = nextPaymentStatus;
     }
@@ -766,7 +775,10 @@ const updateToPayEntry = async (req, res) => {
       if (time) reciprocalUpdate.time = time;
       if (description !== undefined) reciprocalUpdate.description = entry.description;
       if (targetFromName) reciprocalUpdate.forName = targetFromName;
-      if (nextPaymentStatus) {
+      if (nextType === "Installment") {
+        reciprocalUpdate.paymentStatus = "Received";
+        reciprocalUpdate.status = "Installment";
+      } else if (nextPaymentStatus) {
         const reciprocalStatus = nextPaymentStatus === "Paid" ? "Received" : "Pending";
         reciprocalUpdate.paymentStatus = reciprocalStatus;
         reciprocalUpdate.status = reciprocalStatus;
@@ -907,6 +919,21 @@ const bulkUpdateStatus = async (req, res) => {
           updatedCount: 0,
           skippedCount,
         });
+      }
+      if (status === "Pending") {
+        const installments = finalValidEntries.filter((e) => e.type === "Installment");
+        if (installments.length > 0) {
+          skippedCount += installments.length;
+          finalValidEntries = finalValidEntries.filter((e) => e.type !== "Installment");
+        }
+        if (finalValidEntries.length === 0) {
+          return res.status(400).json({
+            success: false,
+            message: "Installment entries always remain Paid.",
+            updatedCount: 0,
+            skippedCount,
+          });
+        }
       }
     }
 

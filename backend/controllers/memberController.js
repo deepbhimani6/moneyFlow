@@ -261,9 +261,7 @@ const getMembers = async (req, res) => {
         const mReceiveEntries = userReceiveEntries.filter(isMatch);
         const mPayEntries = userPayEntries.filter(isMatch);
 
-        let pendingReceiveAmount = mReceiveEntries.filter((e) => (e.paymentStatus || "Pending") === "Pending" && e.type !== "Add Balance").reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
-
-        let pendingPayAmount = mPayEntries.filter((e) => (e.paymentStatus || "Pending") === "Pending" && e.type !== "Add Balance").reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
+        let { pendingReceiveAmount, pendingPayAmount } = computeMemberPendingBalances(mReceiveEntries, mPayEntries);
 
         // Auto-settle if pending receive and pending pay are equal (e.g. ₹ 7,197 == ₹ 7,197)
         if (pendingReceiveAmount > 0 && Math.abs(pendingReceiveAmount - pendingPayAmount) < 0.01) {
@@ -763,11 +761,33 @@ const buildMemberEntryNameConditions = (member, customName) => {
   return conditions;
 };
 
-const isUnsettledEntry = (entry) => (entry.paymentStatus || "Pending") === "Pending" && entry.type !== "Add Balance";
+const isUnsettledEntry = (entry) => (entry.paymentStatus || "Pending") === "Pending" && entry.type !== "Add Balance" && entry.type !== "Installment";
+
+const isActiveInstallment = (entry) => entry && entry.type === "Installment" && !entry.isAutoSettled;
+
+const computeMemberPendingBalances = (receiveEntries = [], payEntries = []) => {
+  const rawReceive = receiveEntries.filter(isUnsettledEntry).reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
+  const receiveInstallments = receiveEntries.filter(isActiveInstallment).reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
+  const pendingReceiveAmount = Math.max(0, rawReceive - receiveInstallments);
+
+  const rawPay = payEntries.filter(isUnsettledEntry).reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+  const payInstallments = payEntries.filter(isActiveInstallment).reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+  const pendingPayAmount = Math.max(0, rawPay - payInstallments);
+
+  return {
+    pendingReceiveAmount: Math.trunc(pendingReceiveAmount),
+    pendingPayAmount: Math.trunc(pendingPayAmount),
+  };
+};
 
 const UNSETTLED_ENTRY_FILTER = {
-  type: { $ne: "Add Balance" },
+  type: { $nin: ["Add Balance", "Installment"] },
   $or: [{ paymentStatus: "Pending" }, { paymentStatus: { $exists: false } }, { paymentStatus: null }, { paymentStatus: "" }],
+};
+
+const ACTIVE_INSTALLMENT_FILTER = {
+  type: "Installment",
+  isAutoSettled: { $ne: true },
 };
 
 const buildUserScopedMemberEntryQuery = (reqUserId, currentUser, member) => {
@@ -790,10 +810,17 @@ const autoSettleMemberEntriesIfBalanced = async (reqUserId, currentUser, member)
 
   const { query: entryQuery } = buildUserScopedMemberEntryQuery(reqUserId, currentUser, memberDoc);
 
-  const [receiveEntries, payEntries] = await Promise.all([Entry.find({ $and: [entryQuery, UNSETTLED_ENTRY_FILTER] }), ToPay.find({ $and: [entryQuery, UNSETTLED_ENTRY_FILTER] })]);
+  const [receiveEntries, payEntries, receiveInstallmentEntries, payInstallmentEntries] = await Promise.all([
+    Entry.find({ $and: [entryQuery, UNSETTLED_ENTRY_FILTER] }),
+    ToPay.find({ $and: [entryQuery, UNSETTLED_ENTRY_FILTER] }),
+    Entry.find({ $and: [entryQuery, ACTIVE_INSTALLMENT_FILTER] }),
+    ToPay.find({ $and: [entryQuery, ACTIVE_INSTALLMENT_FILTER] }),
+  ]);
 
-  const pendingReceive = receiveEntries.reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
-  const pendingPay = payEntries.reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+  const { pendingReceiveAmount: pendingReceive, pendingPayAmount: pendingPay } = computeMemberPendingBalances(
+    [...receiveEntries, ...receiveInstallmentEntries],
+    [...payEntries, ...payInstallmentEntries],
+  );
 
   const isBalanced = pendingReceive > 0 && Math.abs(pendingReceive - pendingPay) < 0.01;
 
@@ -801,22 +828,30 @@ const autoSettleMemberEntriesIfBalanced = async (reqUserId, currentUser, member)
     const settlementGroupId = new mongoose.Types.ObjectId().toString();
     const receiveIds = receiveEntries.map((e) => e._id);
     const payIds = payEntries.map((p) => p._id);
+    const receiveInstallmentIds = receiveInstallmentEntries.map((e) => e._id);
+    const payInstallmentIds = payInstallmentEntries.map((p) => p._id);
 
-    // 1. Mark currentUser's entries: Entry -> Received, ToPay -> Paid
+    // 1. Mark currentUser's entries: Entry -> Received, ToPay -> Paid, plus mark active Installments as auto-settled
     if (receiveIds.length > 0) {
       await Entry.updateMany({ _id: { $in: receiveIds } }, { $set: { paymentStatus: "Received", isAutoSettled: true, settlementGroupId } });
     }
     if (payIds.length > 0) {
       await ToPay.updateMany({ _id: { $in: payIds } }, { $set: { paymentStatus: "Paid", isAutoSettled: true, settlementGroupId } });
     }
+    if (receiveInstallmentIds.length > 0) {
+      await Entry.updateMany({ _id: { $in: receiveInstallmentIds } }, { $set: { isAutoSettled: true, settlementGroupId } });
+    }
+    if (payInstallmentIds.length > 0) {
+      await ToPay.updateMany({ _id: { $in: payInstallmentIds } }, { $set: { isAutoSettled: true, settlementGroupId } });
+    }
 
     // 2. Sync reciprocal splitGroupId mirrors across both accounts
-    const receiveSplitGroupIds = receiveEntries.map((e) => e.splitGroupId).filter(Boolean);
+    const receiveSplitGroupIds = [...receiveEntries, ...receiveInstallmentEntries].map((e) => e.splitGroupId).filter(Boolean);
     if (receiveSplitGroupIds.length > 0) {
       await ToPay.updateMany({ splitGroupId: { $in: receiveSplitGroupIds }, userId: { $ne: reqUserId } }, { $set: { paymentStatus: "Paid", status: "Paid", isAutoSettled: true, settlementGroupId } });
     }
 
-    const paySplitGroupIds = payEntries.map((p) => p.splitGroupId).filter(Boolean);
+    const paySplitGroupIds = [...payEntries, ...payInstallmentEntries].map((p) => p.splitGroupId).filter(Boolean);
     if (paySplitGroupIds.length > 0) {
       await Entry.updateMany({ splitGroupId: { $in: paySplitGroupIds }, userId: { $ne: reqUserId } }, { $set: { paymentStatus: "Received", status: "Received", isAutoSettled: true, settlementGroupId } });
     }
@@ -903,8 +938,7 @@ const getMemberEntriesSummary = async (req, res) => {
     const allEntries = [...receiveEntries, ...toPayEntries].sort(compareEntriesLatestFirst);
     const unsettledEntries = allEntries.filter(isUnsettledEntry);
 
-    const pendingReceive = receiveEntries.filter(isUnsettledEntry).reduce((acc, curr) => acc + (curr.amount || 0), 0);
-    const pendingPay = toPayEntries.filter(isUnsettledEntry).reduce((acc, curr) => acc + (curr.amount || 0), 0);
+    const { pendingReceiveAmount: pendingReceive, pendingPayAmount: pendingPay } = computeMemberPendingBalances(receiveEntries, toPayEntries);
 
     const netDiff = pendingReceive - pendingPay;
     const netUnsettledAmount = Math.trunc(Math.abs(netDiff));
@@ -991,11 +1025,12 @@ const getBulkMembersEntriesSummary = async (req, res) => {
         return (mOrigName && fn === mOrigName) || (mCustName && fn === mCustName) || (mUser && fn === mUser);
       };
 
+      const mRecAll = receiveEntries.filter(isMatch);
+      const mPayAll = toPayEntries.filter(isMatch);
       const mRec = unsettledReceive.filter(isMatch);
       const mPay = unsettledPay.filter(isMatch);
 
-      const recAmt = mRec.reduce((a, c) => a + (c.amount || 0), 0);
-      const payAmt = mPay.reduce((a, c) => a + (c.amount || 0), 0);
+      const { pendingReceiveAmount: recAmt, pendingPayAmount: payAmt } = computeMemberPendingBalances(mRecAll, mPayAll);
       const netDiff = recAmt - payAmt;
       const netAmount = Math.trunc(Math.abs(netDiff));
       const settledType = netDiff > 0 ? "Final Receive" : netDiff < 0 ? "Final Pay" : "Settled";
@@ -1427,21 +1462,7 @@ const getMemberEntriesDetail = async (req, res) => {
     const mReceive = rawReceive.filter(isMatch);
     const mPay = rawPay.filter(isMatch);
 
-    let pendingReceiveAmount = 0;
-    for (const e of mReceive) {
-      const amt = Number(e.amount) || 0;
-      if ((e.paymentStatus || "Pending") === "Pending" && e.type !== "Add Balance") {
-        pendingReceiveAmount += amt;
-      }
-    }
-
-    let pendingPayAmount = 0;
-    for (const p of mPay) {
-      const amt = Number(p.amount) || 0;
-      if ((p.paymentStatus || "Pending") === "Pending" && p.type !== "Add Balance") {
-        pendingPayAmount += amt;
-      }
-    }
+    let { pendingReceiveAmount, pendingPayAmount } = computeMemberPendingBalances(mReceive, mPay);
 
     if (pendingReceiveAmount > 0 && Math.abs(pendingReceiveAmount - pendingPayAmount) < 0.01) {
       const settleResult = await autoSettleMemberEntriesIfBalanced(currentUserId, currentUser, member);
@@ -1449,17 +1470,23 @@ const getMemberEntriesDetail = async (req, res) => {
       pendingPayAmount = 0;
       const settlementGroupId = settleResult?.settlementGroupId || null;
       mReceive.forEach((e) => {
-        if ((e.paymentStatus || "Pending") === "Pending" && e.type !== "Add Balance") {
+        if ((e.paymentStatus || "Pending") === "Pending" && e.type !== "Add Balance" && e.type !== "Installment") {
           e.paymentStatus = "Received";
           e.status = "Received";
+          e.isAutoSettled = true;
+          e.settlementGroupId = settlementGroupId;
+        } else if (e.type === "Installment" && !e.isAutoSettled) {
           e.isAutoSettled = true;
           e.settlementGroupId = settlementGroupId;
         }
       });
       mPay.forEach((p) => {
-        if ((p.paymentStatus || "Pending") === "Pending" && p.type !== "Add Balance") {
+        if ((p.paymentStatus || "Pending") === "Pending" && p.type !== "Add Balance" && p.type !== "Installment") {
           p.paymentStatus = "Paid";
           p.status = "Paid";
+          p.isAutoSettled = true;
+          p.settlementGroupId = settlementGroupId;
+        } else if (p.type === "Installment" && !p.isAutoSettled) {
           p.isAutoSettled = true;
           p.settlementGroupId = settlementGroupId;
         }
