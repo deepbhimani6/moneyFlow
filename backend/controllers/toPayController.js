@@ -772,6 +772,12 @@ const updateToPayEntry = async (req, res) => {
     }
 
     // Standard single entry update
+    const oldMemberId = entry.memberId ? String(entry.memberId) : null;
+    const oldSplitGroupId = entry.splitGroupId || null;
+    const oldAmount = entry.amount;
+    const oldDate = entry.date;
+    const oldType = entry.type;
+
     if (targetFromName !== undefined) {
       entry.toPay = targetFromName;
       const isMine = /myself/i.test(targetFromName) || /you\s*\(myself\)/i.test(targetFromName);
@@ -800,48 +806,164 @@ const updateToPayEntry = async (req, res) => {
     if (time) entry.time = normalizeTimeTo24h(time);
     if (description !== undefined) entry.description = description ? description.trim() : "";
 
-    await entry.save();
-
-    // If entry has a linked reciprocal Entry (via splitGroupId)
-    if (entry.splitGroupId) {
-      const reciprocalUpdate = {};
-      if (amount !== undefined) reciprocalUpdate.amount = entry.amount;
-      if (nextType) {
-        reciprocalUpdate.type = nextType;
-        reciprocalUpdate.status = nextType;
+    const newMemberId = entry.memberId ? String(entry.memberId) : null;
+    let existingRecipOwnerId = null;
+    if (oldSplitGroupId) {
+      const existingRecip = await Entry.findOne({ splitGroupId: oldSplitGroupId, userId: { $ne: req.user._id } })
+        .select("userId")
+        .lean();
+      if (existingRecip?.userId) {
+        existingRecipOwnerId = String(existingRecip.userId);
       }
-      if (date) reciprocalUpdate.date = date;
-      if (time) reciprocalUpdate.time = time;
-      if (description !== undefined) reciprocalUpdate.description = entry.description;
-      if (targetFromName) reciprocalUpdate.forName = targetFromName;
-      if (nextType === "Installment") {
-        reciprocalUpdate.paymentStatus = "Received";
-        reciprocalUpdate.status = "Installment";
-      } else if (nextPaymentStatus) {
-        const reciprocalStatus = nextPaymentStatus === "Paid" ? "Received" : "Pending";
-        reciprocalUpdate.paymentStatus = reciprocalStatus;
-        reciprocalUpdate.status = reciprocalStatus;
-      }
+    }
+    const memberChanged =
+      oldMemberId !== newMemberId || Boolean(existingRecipOwnerId && existingRecipOwnerId !== newMemberId);
 
-      await Entry.updateMany({ splitGroupId: entry.splitGroupId, userId: { $ne: req.user._id } }, { $set: reciprocalUpdate });
-
-      if (nextPaymentStatus) {
-        const reciprocalStatus = nextPaymentStatus === "Paid" ? "Received" : "Pending";
-        const recipients = await Entry.find({ splitGroupId: entry.splitGroupId, userId: { $ne: req.user._id } });
-        for (const recip of recipients) {
+    if (memberChanged) {
+      // 1. Remove old member's reciprocal Entry
+      if (oldSplitGroupId) {
+        const oldRecipients = await Entry.find({ splitGroupId: oldSplitGroupId, userId: { $ne: req.user._id } });
+        for (const recip of oldRecipients) {
           await Notification.create({
             userId: recip.userId,
             creatorUserId: req.user._id,
-            creatorName: req.user.fullName || "Creator",
-            title: reciprocalStatus === "Received" ? "Payment Paid" : "Payment Status Updated",
-            message: `${req.user.fullName || "Creator"} marked the payment of ₹${entry.amount} as ${reciprocalStatus === "Received" ? "Paid" : "Pending"}.`,
-            entryType: entry.type,
-            amount: entry.amount,
-            reason: entry.description || "Status update",
+            creatorName: req.user.fullName || "A member",
+            title: "Entry Removed",
+            message: `${req.user.fullName || "A member"} reassigned or removed the ${oldType || "entry"} of ₹${recip.amount}.`,
+            entryType: oldType,
+            amount: recip.amount,
+            reason: "Updated by creator",
             date: entry.date,
             time: entry.time,
-            splitGroupId: entry.splitGroupId,
           }).catch((e) => console.error("[Notification Error]:", e.message));
+        }
+        await Entry.deleteMany({ splitGroupId: oldSplitGroupId, userId: { $ne: req.user._id } });
+      } else if (oldMemberId && oldMemberId !== String(req.user._id)) {
+        await Entry.deleteMany({
+          userId: oldMemberId,
+          memberId: req.user._id,
+          amount: oldAmount,
+          date: oldDate,
+          splitGroupId: null,
+        });
+      }
+
+      // 2. Create fresh reciprocal Entry for the new member (if another member)
+      const isOtherRegisteredMember = Boolean(newMemberId && newMemberId !== String(req.user._id));
+      const newLinkGroupId = isOtherRegisteredMember ? `sync_${crypto.randomBytes(6).toString("hex")}` : null;
+      entry.splitGroupId = newLinkGroupId;
+      await entry.save();
+
+      if (isOtherRegisteredMember) {
+        await Member.findByIdAndUpdate(newMemberId, { $addToSet: { members: req.user._id } }).catch(() => null);
+
+        const recipientMember = await Member.findById(newMemberId).catch(() => null);
+        let creatorDisplayName = req.user.fullName || "You";
+        if (recipientMember && recipientMember.memberCustomNames) {
+          const customName =
+            typeof recipientMember.memberCustomNames.get === "function"
+              ? recipientMember.memberCustomNames.get(String(req.user._id))
+              : recipientMember.memberCustomNames[String(req.user._id)];
+          if (customName) {
+            creatorDisplayName = customName;
+          }
+        }
+
+        const recipientPaymentStatus = entry.paymentStatus === "Paid" ? "Received" : "Pending";
+        const recipientEntry = new Entry({
+          userId: newMemberId,
+          entryCreator: creatorDisplayName,
+          receiver: entry.toPay || recipientMember?.fullName || "Participant",
+          fromReceive: creatorDisplayName,
+          memberId: req.user._id,
+          type: entry.type,
+          status: entry.type,
+          paymentStatus: recipientPaymentStatus,
+          amount: entry.amount,
+          date: entry.date,
+          time: entry.time,
+          description: entry.description,
+          isSplit: false,
+          splitGroupId: newLinkGroupId,
+          creatorUserId: req.user._id,
+        });
+        await recipientEntry.save();
+
+        if (recipientMember) {
+          const cleanReason = entry.description || "No description provided";
+          await Notification.create({
+            userId: recipientMember._id,
+            creatorUserId: req.user._id,
+            creatorName: req.user.fullName || "A member",
+            title: `New ${entry.type} Entry`,
+            message: `${req.user.fullName || "A member"} added a ${entry.type} entry of ₹${entry.amount} involving you.`,
+            entryType: entry.type,
+            amount: entry.amount,
+            reason: cleanReason,
+            date: entry.date,
+            time: entry.time,
+            splitGroupId: newLinkGroupId,
+          }).catch((e) => console.error("[Notification Error]:", e.message));
+
+          if (recipientMember.email && !recipientMember.isUserDeleted) {
+            sendEntryNotificationEmail({
+              toEmail: recipientMember.email,
+              recipientName: recipientMember.fullName,
+              creatorName: req.user.fullName || "A member",
+              entryType: entry.type,
+              amount: entry.amount,
+              reason: cleanReason,
+              date: entry.date,
+              time: entry.time,
+              isSplit: false,
+            }).catch((e) => console.error("[Email Notification Error]:", e.message));
+          }
+        }
+      }
+    } else {
+      await entry.save();
+
+      // If entry has a linked reciprocal Entry (via splitGroupId)
+      if (entry.splitGroupId) {
+        const reciprocalUpdate = {};
+        if (amount !== undefined) reciprocalUpdate.amount = entry.amount;
+        if (nextType) {
+          reciprocalUpdate.type = nextType;
+          reciprocalUpdate.status = nextType;
+        }
+        if (date) reciprocalUpdate.date = entry.date;
+        if (time) reciprocalUpdate.time = entry.time;
+        if (description !== undefined) reciprocalUpdate.description = entry.description;
+        if (targetFromName) reciprocalUpdate.forName = targetFromName;
+        if (nextType === "Installment") {
+          reciprocalUpdate.paymentStatus = "Received";
+          reciprocalUpdate.status = "Installment";
+        } else if (nextPaymentStatus) {
+          const reciprocalStatus = nextPaymentStatus === "Paid" ? "Received" : "Pending";
+          reciprocalUpdate.paymentStatus = reciprocalStatus;
+          reciprocalUpdate.status = reciprocalStatus;
+        }
+
+        await Entry.updateMany({ splitGroupId: entry.splitGroupId, userId: { $ne: req.user._id } }, { $set: reciprocalUpdate });
+
+        if (nextPaymentStatus) {
+          const reciprocalStatus = nextPaymentStatus === "Paid" ? "Received" : "Pending";
+          const recipients = await Entry.find({ splitGroupId: entry.splitGroupId, userId: { $ne: req.user._id } });
+          for (const recip of recipients) {
+            await Notification.create({
+              userId: recip.userId,
+              creatorUserId: req.user._id,
+              creatorName: req.user.fullName || "Creator",
+              title: reciprocalStatus === "Received" ? "Payment Paid" : "Payment Status Updated",
+              message: `${req.user.fullName || "Creator"} marked the payment of ₹${entry.amount} as ${reciprocalStatus === "Received" ? "Paid" : "Pending"}.`,
+              entryType: entry.type,
+              amount: entry.amount,
+              reason: entry.description || "Status update",
+              date: entry.date,
+              time: entry.time,
+              splitGroupId: entry.splitGroupId,
+            }).catch((e) => console.error("[Notification Error]:", e.message));
+          }
         }
       }
     }
