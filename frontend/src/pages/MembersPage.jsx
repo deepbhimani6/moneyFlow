@@ -14,6 +14,7 @@ import EmailOutlinedIcon from "@mui/icons-material/EmailOutlined";
 import PhoneOutlinedIcon from "@mui/icons-material/PhoneOutlined";
 import { memberService } from "../services/api";
 import AppToast from "../components/AppToast";
+import { useRealtimeSync } from "../hooks/useRealtimeSync";
 import { useProfile } from "../context/ProfileContext";
 import { useAuth } from "../context/AuthContext";
 import InviteMemberModal from "../modals/InviteMemberModal";
@@ -193,30 +194,33 @@ const MembersPage = () => {
   // Snackbar
   const [snackbar, setSnackbar] = useState({ open: false, message: "", severity: "success" });
 
-  const fetchMembers = async () => {
+  const fetchMembers = async (silent = false) => {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       const res = await memberService.getMembers();
       if (res.success) {
         setMembers(res.data);
+        const validIdSet = new Set((res.data || []).map((m) => m._id));
+        setSelectedIds((prev) => prev.filter((id) => validIdSet.has(id)));
       }
     } catch (err) {
       console.error("Failed to fetch members:", err);
-      setSnackbar({ open: true, message: "Failed to load members from MongoDB", severity: "error" });
+      if (!silent) {
+        setSnackbar({ open: true, message: "Failed to load members from MongoDB", severity: "error" });
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
   useEffect(() => {
     fetchMembers();
-
-    const handleEntryCreated = () => {
-      fetchMembers();
-    };
-    window.addEventListener("moneyflow-entry-created", handleEntryCreated);
-    return () => window.removeEventListener("moneyflow-entry-created", handleEntryCreated);
   }, []);
+
+  useRealtimeSync(
+    ["members", "users", "to-receive", "to-pay", "dashboard", "profile"],
+    () => fetchMembers(true)
+  );
 
   useEffect(() => {
     if (page > 0 && page * rowsPerPage >= filteredMembers.length) {

@@ -37,6 +37,7 @@ import CloseIcon from "@mui/icons-material/Close";
 
 import { userService } from "../services/api";
 import AppToast from "../components/AppToast";
+import { useRealtimeSync } from "../hooks/useRealtimeSync";
 import { useProfile } from "../context/ProfileContext";
 import { useAuth } from "../context/AuthContext";
 import EditMemberModal from "../modals/EditMemberModal";
@@ -189,18 +190,22 @@ const UsersPage = () => {
   // Snackbar
   const [snackbar, setSnackbar] = useState({ open: false, message: "", severity: "success" });
 
-  const fetchUsers = async () => {
+  const fetchUsers = async (silent = false) => {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       const res = await userService.getUsers();
       if (res.success) {
         setUsers(res.data);
+        const validIdSet = new Set((res.data || []).map((u) => u._id));
+        setSelectedIds((prev) => prev.filter((id) => validIdSet.has(id)));
       }
     } catch (err) {
       console.error("Failed to fetch users:", err);
-      setSnackbar({ open: true, message: "Failed to load users", severity: "error" });
+      if (!silent) {
+        setSnackbar({ open: true, message: "Failed to load users", severity: "error" });
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
@@ -209,6 +214,14 @@ const UsersPage = () => {
       fetchUsers();
     }
   }, [isAdmin]);
+
+  useRealtimeSync(
+    ["users", "members", "profile"],
+    () => {
+      if (isAdmin) fetchUsers(true);
+    },
+    { enabled: Boolean(isAdmin) }
+  );
 
   useEffect(() => {
     if (page > 0 && page * rowsPerPage >= filteredUsers.length) {

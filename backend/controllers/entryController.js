@@ -7,6 +7,8 @@ const crypto = require("crypto");
 const { capitalizeName, normalizeDateToISO, normalizeTimeTo24h, compareEntriesLatestFirst } = require("../utils/formatters");
 const { sendEntryNotificationEmail } = require("../utils/email");
 const { handleAutoSettledEntryDelete, handleAutoSettledEntryUpdate } = require("../utils/settlementHelper");
+const { emitEntrySync, getSplitGroupUserIds } = require("../utils/syncHelper");
+const { emitToUsers, extractUserIdsFromDocs } = require("../utils/realtimeHub");
 
 // Helper to resolve or auto-create a Member when a new participant name is used
 const resolveOrCreateMember = async (item, user) => {
@@ -357,6 +359,13 @@ const createEntry = async (req, res) => {
         }
       }
 
+      await emitEntrySync({
+        actorUserId: req.user._id,
+        docs: [singleEntry],
+        extraUserIds: [resolvedMemberId],
+        scopes: ["to-receive", "to-pay", "dashboard", "members", "notifications"],
+      });
+
       return res.status(201).json({
         success: true,
         message: "Entry created successfully.",
@@ -530,6 +539,12 @@ const createEntry = async (req, res) => {
       });
     }
 
+    await emitEntrySync({
+      actorUserId: req.user._id,
+      docs: createdEntries,
+      splitGroupIds: [splitGroupId],
+    });
+
     res.status(201).json({
       success: true,
       message: isSeparateMode ? `Split across ${createdEntries.length} entries with custom amounts (Total: ₹${totalGroupAmount}).` : `Split across ${createdEntries.length} entries (₹${equalSplitAmount} each).`,
@@ -675,6 +690,11 @@ const updateEntry = async (req, res) => {
         }
 
         const updatedEntries = await Entry.find({ splitGroupId: entry.splitGroupId, userId: req.user._id });
+        await emitEntrySync({
+          actorUserId: req.user._id,
+          docs: updatedEntries,
+          splitGroupIds: [entry.splitGroupId],
+        });
         return res.json({
           success: true,
           message: `Updated split entries with custom member amounts (Total: ₹${newTotal}).`,
@@ -743,6 +763,12 @@ const updateEntry = async (req, res) => {
       }
 
       const updatedEntries = await Entry.find({ splitGroupId: entry.splitGroupId, userId: req.user._id });
+
+      await emitEntrySync({
+        actorUserId: req.user._id,
+        docs: updatedEntries,
+        splitGroupIds: [entry.splitGroupId],
+      });
 
       return res.json({
         success: true,
@@ -973,6 +999,13 @@ const updateEntry = async (req, res) => {
       }
     }
 
+    await emitEntrySync({
+      actorUserId: req.user._id,
+      docs: [entry],
+      splitGroupIds: [oldSplitGroupId, entry.splitGroupId].filter(Boolean),
+      extraUserIds: [oldMemberId, existingRecipOwnerId, newMemberId].filter(Boolean),
+    });
+
     res.json({ success: true, data: entry, message: "Entry updated successfully." });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
@@ -1018,15 +1051,28 @@ const deleteEntry = async (req, res) => {
         }).catch((e) => console.error("[Notification Error]:", e.message));
       }
 
+      const splitUserIds = await getSplitGroupUserIds(entry.splitGroupId);
+
       // Cascade delete across all linked entries in Entry, ToPay, and ForSelf
       await Entry.deleteMany({ splitGroupId: entry.splitGroupId });
       await ToPay.deleteMany({ splitGroupId: entry.splitGroupId });
       await ForSelf.deleteMany({ splitGroupId: entry.splitGroupId });
 
+      emitToUsers([req.user._id, entry.memberId, entry.creatorUserId, ...splitUserIds], {
+        type: "sync",
+        actorUserId: req.user._id,
+        scopes: ["to-receive", "to-pay", "for-self", "dashboard", "members", "notifications"],
+      });
+
       return res.json({ success: true, message: "Entry deleted across all members successfully." });
     }
 
     await Entry.findByIdAndDelete(entry._id);
+    emitToUsers([req.user._id, entry.memberId, entry.creatorUserId], {
+      type: "sync",
+      actorUserId: req.user._id,
+      scopes: ["to-receive", "to-pay", "dashboard", "members"],
+    });
     res.json({ success: true, message: "Entry deleted successfully." });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
@@ -1146,6 +1192,12 @@ const bulkUpdateStatus = async (req, res) => {
       }
     }
 
+    await emitEntrySync({
+      actorUserId: req.user._id,
+      docs: finalValidEntries,
+      splitGroupIds,
+    });
+
     res.json({
       success: true,
       updatedCount: validEntries.length,
@@ -1202,8 +1254,10 @@ const bulkDeleteEntries = async (req, res) => {
       }
     }
 
+    let splitUserIds = [];
     if (splitGroupIdsToDelete.size > 0) {
       const groupIds = Array.from(splitGroupIdsToDelete);
+      splitUserIds = await getSplitGroupUserIds(groupIds);
 
       // Notify recipients before deleting
       const recipients = await ToPay.find({ splitGroupId: { $in: groupIds }, userId: { $ne: req.user._id } });
@@ -1230,6 +1284,12 @@ const bulkDeleteEntries = async (req, res) => {
     if (regularIdsToDelete.length > 0) {
       await Entry.deleteMany({ _id: { $in: regularIdsToDelete } });
     }
+
+    emitToUsers([req.user._id, ...extractUserIdsFromDocs(validEntries), ...splitUserIds], {
+      type: "sync",
+      actorUserId: req.user._id,
+      scopes: ["to-receive", "to-pay", "for-self", "dashboard", "members", "notifications"],
+    });
 
     res.json({
       success: true,

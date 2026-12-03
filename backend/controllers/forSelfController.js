@@ -2,6 +2,7 @@ const ForSelf = require("../models/ForSelf");
 const Entry = require("../models/Entry");
 const Notification = require("../models/Notification");
 const { normalizeDateToISO, normalizeTimeTo24h, compareEntriesLatestFirst } = require("../utils/formatters");
+const { emitToUsers } = require("../utils/realtimeHub");
 
 // @desc    Get all For Self entries with filtering, search, and summary stats
 // @route   GET /api/for-self
@@ -214,6 +215,12 @@ const createForSelfEntry = async (req, res) => {
       time: entryTime,
     }).catch((e) => console.error("[Notification Error]:", e.message));
 
+    emitToUsers([req.user._id], {
+      type: "sync",
+      actorUserId: req.user._id,
+      scopes: ["for-self", "dashboard", "notifications"],
+    });
+
     res.status(201).json({
       success: true,
       message: "Entry created successfully.",
@@ -259,6 +266,11 @@ const updateForSelfEntry = async (req, res) => {
       }
 
       const updated = await ForSelf.findOne({ _id: req.params.id, userId: req.user._id });
+      emitToUsers([req.user._id], {
+        type: "sync",
+        actorUserId: req.user._id,
+        scopes: ["for-self", "to-receive", "dashboard"],
+      });
       return res.json({
         success: true,
         message: "Split entry synchronized.",
@@ -285,6 +297,12 @@ const updateForSelfEntry = async (req, res) => {
 
     await entry.save();
 
+    emitToUsers([req.user._id], {
+      type: "sync",
+      actorUserId: req.user._id,
+      scopes: ["for-self", "dashboard"],
+    });
+
     res.json({
       success: true,
       message: "Entry updated successfully.",
@@ -303,6 +321,12 @@ const deleteForSelfEntry = async (req, res) => {
     if (!entry) {
       return res.status(404).json({ success: false, message: "Entry not found." });
     }
+
+    emitToUsers([req.user._id], {
+      type: "sync",
+      actorUserId: req.user._id,
+      scopes: ["for-self", "dashboard"],
+    });
 
     res.json({
       success: true,
@@ -323,6 +347,12 @@ const bulkDeleteForSelf = async (req, res) => {
     }
 
     const result = await ForSelf.deleteMany({ _id: { $in: ids }, userId: req.user._id });
+
+    emitToUsers([req.user._id], {
+      type: "sync",
+      actorUserId: req.user._id,
+      scopes: ["for-self", "dashboard"],
+    });
 
     res.json({
       success: true,
@@ -349,6 +379,12 @@ const bulkUpdateStatusForSelf = async (req, res) => {
       { _id: { $in: ids }, userId: req.user._id },
       { $set: { paymentStatus } }
     );
+
+    emitToUsers([req.user._id], {
+      type: "sync",
+      actorUserId: req.user._id,
+      scopes: ["for-self", "dashboard"],
+    });
 
     res.json({
       success: true,

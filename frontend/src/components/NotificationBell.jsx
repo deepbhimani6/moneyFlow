@@ -17,6 +17,7 @@ import {
 } from "@mui/material";
 import NotificationsIcon from "@mui/icons-material/Notifications";
 import NotificationsNoneIcon from "@mui/icons-material/NotificationsNone";
+import NotificationsActiveIcon from "@mui/icons-material/NotificationsActive";
 import DoneAllIcon from "@mui/icons-material/DoneAll";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
 import CallSplitIcon from "@mui/icons-material/CallSplit";
@@ -29,6 +30,7 @@ import CloseIcon from "@mui/icons-material/Close";
 import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
 import { notificationService } from "../services/api";
 import { formatDate, formatTime } from "../utils/formatters";
+import { useRealtimeSync } from "../hooks/useRealtimeSync";
 
 const compareNotificationsLatestFirst = (a, b) => {
   const createdA = a?.createdAt ? new Date(a.createdAt).getTime() : 0;
@@ -113,6 +115,9 @@ const NotificationBell = () => {
   const [unreadCount, setUnreadCount] = useState(0);
   const [loading, setLoading] = useState(false);
   const [filterTab, setFilterTab] = useState(0); // 0 = All, 1 = Unread
+  const [browserNotifPermission, setBrowserNotifPermission] = useState(() =>
+    typeof window !== "undefined" && "Notification" in window ? window.Notification.permission : "unsupported"
+  );
 
   const open = Boolean(anchorEl);
 
@@ -134,21 +139,23 @@ const NotificationBell = () => {
 
   useEffect(() => {
     fetchNotifications();
-
-    // Periodic polling every 20s
-    const interval = setInterval(() => {
-      fetchNotifications();
-    }, 20000);
-
-    // Refresh immediately when new entry/split is submitted in app
-    const handleRefresh = () => fetchNotifications();
-    window.addEventListener("moneyflow-entry-created", handleRefresh);
-
-    return () => {
-      clearInterval(interval);
-      window.removeEventListener("moneyflow-entry-created", handleRefresh);
-    };
   }, [fetchNotifications]);
+
+  useRealtimeSync(
+    ["notifications", "to-receive", "to-pay", "for-self", "members", "users"],
+    () => fetchNotifications(false),
+    { debounceMs: 150 }
+  );
+
+  const handleEnableBrowserAlerts = async () => {
+    if (typeof window === "undefined" || !("Notification" in window)) return;
+    try {
+      const perm = await window.Notification.requestPermission();
+      setBrowserNotifPermission(perm);
+    } catch {
+      // ignore permission errors
+    }
+  };
 
   const handleClick = (event) => {
     setAnchorEl(event.currentTarget);
@@ -314,6 +321,17 @@ const NotificationBell = () => {
           </Box>
 
           <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
+            {browserNotifPermission === "default" && (
+              <Tooltip title="Enable background device alerts">
+                <IconButton
+                  size="small"
+                  onClick={handleEnableBrowserAlerts}
+                  sx={{ color: "#0284c7", p: 0.5 }}
+                >
+                  <NotificationsActiveIcon fontSize="small" />
+                </IconButton>
+              </Tooltip>
+            )}
             {unreadCount > 0 && (
               <Tooltip title="Mark all as read">
                 <IconButton

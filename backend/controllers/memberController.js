@@ -6,6 +6,7 @@ const Profile = require("../models/Profile");
 const Notification = require("../models/Notification");
 const { sendInviteEmail } = require("../utils/email");
 const { capitalizeName, compareEntriesLatestFirst } = require("../utils/formatters");
+const { emitToUsers, emitToAll } = require("../utils/realtimeHub");
 
 // Helper to safely get the current logged-in member document, creating or syncing it if necessary
 const getOrSyncCurrentUser = async (reqUser) => {
@@ -424,6 +425,11 @@ const createMember = async (req, res) => {
           await existingMember.save();
           merged.data.inviteSent = invitedNow;
           merged.data.lastInviteSentAt = invitedNow ? inviteDate : null;
+          emitToUsers([req.user._id, existingMember._id], {
+            type: "sync",
+            actorUserId: req.user._id,
+            scopes: ["members", "users", "to-receive", "to-pay", "dashboard", "notifications"],
+          });
           return res.status(200).json({
             success: true,
             data: merged.data,
@@ -435,6 +441,11 @@ const createMember = async (req, res) => {
           });
         }
 
+        emitToUsers([req.user._id, existingMember._id], {
+          type: "sync",
+          actorUserId: req.user._id,
+          scopes: ["members", "users", "to-receive", "to-pay", "dashboard", "notifications"],
+        });
         return res.status(200).json({
           success: true,
           data: merged.data,
@@ -483,6 +494,12 @@ const createMember = async (req, res) => {
         dataObj.inviteSent = invitedNow;
         dataObj.lastInviteSentAt = invitedNow ? inviteDate : null;
 
+        emitToUsers([req.user._id, existingMember._id], {
+          type: "sync",
+          actorUserId: req.user._id,
+          scopes: ["members", "users"],
+        });
+
         return res.status(200).json({
           success: true,
           data: dataObj,
@@ -525,6 +542,12 @@ const createMember = async (req, res) => {
       dataObj.phoneNumber = phoneNumber ? phoneNumber.trim() : "";
       dataObj.inviteSent = false;
       dataObj.lastInviteSentAt = null;
+
+      emitToUsers([req.user._id, existingMember._id], {
+        type: "sync",
+        actorUserId: req.user._id,
+        scopes: ["members", "users"],
+      });
 
       return res.status(200).json({
         success: true,
@@ -620,6 +643,12 @@ const createMember = async (req, res) => {
 
     const retData = member.toObject ? member.toObject() : { ...member };
     retData.phoneNumber = phoneNumber ? phoneNumber.trim() : "";
+
+    emitToAll({
+      type: "sync",
+      actorUserId: req.user?._id,
+      scopes: ["members", "users"],
+    });
 
     res.status(201).json({
       success: true,
@@ -814,6 +843,11 @@ const updateMember = async (req, res) => {
               fullName,
               phoneNumber,
             });
+            emitToUsers([req.user._id, member._id, existingEmail._id], {
+              type: "sync",
+              actorUserId: req.user._id,
+              scopes: ["members", "users", "to-receive", "to-pay", "dashboard", "notifications"],
+            });
             return res.json({
               success: true,
               alreadyRegistered: true,
@@ -890,6 +924,12 @@ const updateMember = async (req, res) => {
         returnData.phoneNumber = cPhone;
       }
     }
+
+    emitToUsers([req.user._id, member._id], {
+      type: "sync",
+      actorUserId: req.user._id,
+      scopes: ["members", "users", "to-receive", "to-pay", "dashboard"],
+    });
 
     return res.json({
       success: true,
@@ -1333,6 +1373,11 @@ const deleteMember = async (req, res) => {
     await removeMembersFromDirectory(currentUser, [member._id]);
 
     const customName = getCustomMapValue(currentUser?.memberCustomNames, member._id.toString());
+    emitToUsers([req.user._id, member._id], {
+      type: "sync",
+      actorUserId: req.user._id,
+      scopes: ["members", "users", "to-receive", "to-pay", "dashboard"],
+    });
     res.json({
       success: true,
       message: `Member '${customName || member.fullName}' deleted successfully.`,
@@ -1393,6 +1438,12 @@ const bulkDeleteMembers = async (req, res) => {
 
     await removeMembersFromDirectory(currentUser, safeToDeleteIds);
 
+    emitToUsers([req.user._id, ...safeToDeleteIds], {
+      type: "sync",
+      actorUserId: req.user._id,
+      scopes: ["members", "users", "to-receive", "to-pay", "dashboard"],
+    });
+
     res.json({
       success: true,
       message: `${safeToDeleteIds.length} member(s) deleted successfully.`,
@@ -1447,6 +1498,12 @@ const sendInviteToMember = async (req, res) => {
       currentUser.memberInviteDates.set(member._id.toString(), inviteDate);
       await currentUser.save();
     }
+
+    emitToAll({
+      type: "sync",
+      actorUserId: req.user._id,
+      scopes: ["members", "users"],
+    });
 
     res.json({ success: true, message: `Invite sent to ${member.email}.` });
   } catch (error) {
@@ -1546,6 +1603,14 @@ const bulkInviteMembers = async (req, res) => {
       if (errors.length > 0) {
         message += ` — ${errors[0]}`;
       }
+    }
+
+    if (sentCount > 0) {
+      emitToAll({
+        type: "sync",
+        actorUserId: req.user._id,
+        scopes: ["members", "users"],
+      });
     }
 
     res.json({

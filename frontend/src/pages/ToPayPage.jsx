@@ -31,6 +31,7 @@ import EditIcon from "@mui/icons-material/Edit";
 import CallSplitIcon from "@mui/icons-material/CallSplit";
 import { toPayService } from "../services/api";
 import AppToast from "../components/AppToast";
+import { useRealtimeSync } from "../hooks/useRealtimeSync";
 import AddToPayModal from "../modals/AddToPayModal";
 import EditToPayModal from "../modals/EditToPayModal";
 import FilterToPayModal from "../modals/FilterToPayModal";
@@ -172,24 +173,33 @@ const ToPayPage = () => {
 
 
 
-  const fetchEntries = async () => {
+  const fetchEntries = async (silent = false) => {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       const res = await toPayService.getToPayEntries(filters);
       if (res.success) {
         setEntries(res.data);
+        const validIdSet = new Set((res.data || []).map((item) => item._id));
+        setSelectedIds((prev) => prev.filter((id) => validIdSet.has(id)));
       }
     } catch (err) {
       console.error(err);
-      setSnackbar({ open: true, message: "Failed to load To Pay entries", severity: "error" });
+      if (!silent) {
+        setSnackbar({ open: true, message: "Failed to load To Pay entries", severity: "error" });
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
   useEffect(() => {
     fetchEntries();
   }, [filters]);
+
+  useRealtimeSync(
+    ["to-pay", "members", "users", "profile"],
+    () => fetchEntries(true)
+  );
 
   const selectableEntries = useMemo(
     () => entries.filter((item) => item.canEdit !== false),

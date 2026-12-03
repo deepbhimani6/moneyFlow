@@ -1,5 +1,6 @@
 const Notification = require('../models/Notification');
 const { normalizeDateToISO, normalizeTimeTo24h } = require('../utils/formatters');
+const { emitToUsers } = require('../utils/realtimeHub');
 
 const compareNotificationsLatestFirst = (a, b) => {
   const createdA = a?.createdAt ? new Date(a.createdAt).getTime() : 0;
@@ -67,6 +68,8 @@ const markAsRead = async (req, res) => {
 
     const unreadCount = await Notification.countDocuments({ userId: req.user._id, read: false });
 
+    emitToUsers([req.user._id], { type: 'sync', actorUserId: req.user._id, scopes: ['notifications'] });
+
     res.json({
       success: true,
       unreadCount,
@@ -85,6 +88,8 @@ const markAllAsRead = async (req, res) => {
       { userId: req.user._id, read: false },
       { $set: { read: true } }
     );
+
+    emitToUsers([req.user._id], { type: 'sync', actorUserId: req.user._id, scopes: ['notifications'] });
 
     res.json({
       success: true,
@@ -111,6 +116,8 @@ const deleteNotification = async (req, res) => {
 
     const unreadCount = await Notification.countDocuments({ userId: req.user._id, read: false });
 
+    emitToUsers([req.user._id], { type: 'sync', actorUserId: req.user._id, scopes: ['notifications'] });
+
     res.json({
       success: true,
       unreadCount,
@@ -126,6 +133,8 @@ const deleteNotification = async (req, res) => {
 const clearAllNotifications = async (req, res) => {
   try {
     await Notification.deleteMany({ userId: req.user._id });
+
+    emitToUsers([req.user._id], { type: 'sync', actorUserId: req.user._id, scopes: ['notifications'] });
 
     res.json({
       success: true,

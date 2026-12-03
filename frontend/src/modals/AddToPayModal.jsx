@@ -26,6 +26,7 @@ import { memberService, toPayService } from "../services/api";
 import { useProfile } from "../context/ProfileContext";
 import { useAuth } from "../context/AuthContext";
 import { capitalizeName, isCurrentLoggedInUser } from "../utils/formatters";
+import { useRealtimeSync } from "../hooks/useRealtimeSync";
 
 const filter = createFilterOptions();
 
@@ -80,6 +81,23 @@ const AddToPayModal = ({ open, onClose, onEntryCreated }) => {
       setError("");
     }
   }, [open]);
+
+  useRealtimeSync(
+    ["members", "users"],
+    () => {
+      if (open) {
+        memberService
+          .getMembers()
+          .then((res) => {
+            if (res.success) {
+              setMembers(res.data);
+            }
+          })
+          .catch(console.error);
+      }
+    },
+    { enabled: Boolean(open) }
+  );
 
   // Exclude currently logged-in user from dropdown options
   const availableMembers = useMemo(() => {

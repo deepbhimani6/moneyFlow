@@ -1,5 +1,6 @@
 const Entry = require("../models/Entry");
 const ToPay = require("../models/ToPay");
+const { emitToUsers, extractUserIdsFromDocs } = require("./realtimeHub");
 
 /**
  * Reverts all entries in a specific auto-settlement group back to Pending.
@@ -8,6 +9,11 @@ const ToPay = require("../models/ToPay");
  */
 const unsettleSettlementGroup = async (settlementGroupId) => {
   if (!settlementGroupId) return;
+
+  const [affectedEntries, affectedToPays] = await Promise.all([
+    Entry.find({ settlementGroupId }).select("userId memberId creatorUserId").lean(),
+    ToPay.find({ settlementGroupId }).select("userId memberId creatorUserId").lean(),
+  ]);
 
   await Promise.all([
     Entry.updateMany(
@@ -27,6 +33,14 @@ const unsettleSettlementGroup = async (settlementGroupId) => {
       { $set: { paymentStatus: "Paid", status: "Installment", isAutoSettled: false, settlementGroupId: null } },
     ),
   ]);
+
+  const userIds = extractUserIdsFromDocs([...affectedEntries, ...affectedToPays]);
+  if (userIds.length > 0) {
+    emitToUsers(userIds, {
+      type: "sync",
+      scopes: ["to-receive", "to-pay", "dashboard", "members"],
+    });
+  }
 };
 
 /**

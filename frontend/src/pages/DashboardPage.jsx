@@ -8,6 +8,7 @@ import PriceCheckIcon from "@mui/icons-material/PriceCheck";
 import ReceiptLongIcon from "@mui/icons-material/ReceiptLong";
 import { dashboardService } from "../services/api";
 import { formatAmount } from "../utils/formatters";
+import { useRealtimeSync } from "../hooks/useRealtimeSync";
 
 const DashboardPage = () => {
   const [stats, setStats] = useState({
@@ -23,9 +24,9 @@ const DashboardPage = () => {
   });
   const [loading, setLoading] = useState(true);
 
-  const fetchStats = async () => {
+  const fetchStats = async (silent = false) => {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       const res = await dashboardService.getStats();
       if (res.success) {
         setStats(res.data);
@@ -33,13 +34,18 @@ const DashboardPage = () => {
     } catch (err) {
       console.error("Error fetching dashboard stats:", err);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
   useEffect(() => {
     fetchStats();
   }, []);
+
+  useRealtimeSync(
+    ["dashboard", "to-receive", "to-pay", "for-self", "members"],
+    () => fetchStats(true)
+  );
 
   const metricCards = [
     {

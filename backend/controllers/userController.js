@@ -6,6 +6,7 @@ const { sendInviteEmail } = require('../utils/email');
 const { capitalizeName } = require('../utils/formatters');
 const { mergePlaceholderIntoJoinedMember } = require('./memberController');
 const crypto = require('crypto');
+const { emitToUsers, emitToAll } = require('../utils/realtimeHub');
 
 // Generate secure random password
 const generateSecurePassword = (length = 10) => {
@@ -178,6 +179,12 @@ const createUser = async (req, res) => {
       }
     }
 
+    emitToAll({
+      type: 'sync',
+      actorUserId: req.user?._id,
+      scopes: ['users', 'members'],
+    });
+
     res.status(201).json({
       success: true,
       data: newUser,
@@ -234,6 +241,11 @@ const updateUser = async (req, res) => {
               currentUser: adminUser,
               fullName,
               phoneNumber,
+            });
+            emitToAll({
+              type: 'sync',
+              actorUserId: req.user?._id,
+              scopes: ['users', 'members', 'to-receive', 'to-pay', 'dashboard', 'notifications'],
             });
             return res.json({
               success: true,
@@ -296,6 +308,11 @@ const updateUser = async (req, res) => {
     }
 
     await user.save();
+    emitToAll({
+      type: 'sync',
+      actorUserId: req.user?._id,
+      scopes: ['users', 'members', 'to-receive', 'to-pay', 'dashboard'],
+    });
     res.json({ success: true, data: user, message: 'User updated successfully.' });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
@@ -358,6 +375,17 @@ const deleteUser = async (req, res) => {
 
     await revokeUserAccounts([user._id]);
 
+    emitToUsers([user._id], {
+      type: 'session-revoked',
+      actorUserId: req.user?._id,
+      scopes: ['all'],
+    });
+    emitToAll({
+      type: 'sync',
+      actorUserId: req.user?._id,
+      scopes: ['users', 'members'],
+    });
+
     res.json({
       success: true,
       message: `User '${user.fullName}' removed. They remain on Members page for re-inviting.`,
@@ -394,6 +422,17 @@ const bulkDeleteUsers = async (req, res) => {
     }
 
     await revokeUserAccounts(validIds);
+
+    emitToUsers(validIds, {
+      type: 'session-revoked',
+      actorUserId: req.user?._id,
+      scopes: ['all'],
+    });
+    emitToAll({
+      type: 'sync',
+      actorUserId: req.user?._id,
+      scopes: ['users', 'members'],
+    });
 
     res.json({
       success: true,
@@ -452,6 +491,12 @@ const sendInviteToUser = async (req, res) => {
     user.lastInviteSentAt = new Date();
     user.isUserDeleted = false;
     await user.save();
+
+    emitToAll({
+      type: 'sync',
+      actorUserId: req.user?._id,
+      scopes: ['users', 'members'],
+    });
 
     res.json({ success: true, message: `Invite sent to ${user.email}.` });
   } catch (error) {
@@ -529,6 +574,14 @@ const bulkInviteUsers = async (req, res) => {
       if (r.status === 'fulfilled') sentCount++;
       else failedCount++;
     });
+
+    if (sentCount > 0) {
+      emitToAll({
+        type: 'sync',
+        actorUserId: req.user?._id,
+        scopes: ['users', 'members'],
+      });
+    }
 
     res.json({
       success: true,

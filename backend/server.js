@@ -16,6 +16,7 @@ const forSelfRoutes = require('./routes/forSelfRoutes');
 const profileRoutes = require('./routes/profileRoutes');
 const userRoutes = require('./routes/userRoutes');
 const notificationRoutes = require('./routes/notificationRoutes');
+const eventRoutes = require('./routes/eventRoutes');
 const { resolveAuthUser } = require('./middleware/authMiddleware');
 
 const app = express();
@@ -54,6 +55,7 @@ app.use('/api/dashboard', dashboardRoutes);
 app.use('/api/profile', profileRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/notifications', notificationRoutes);
+app.use('/api/events', eventRoutes);
 
 // Serve Frontend in production
 const frontendDist = path.join(__dirname, '../frontend/dist');

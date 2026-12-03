@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { profileService } from '../services/api';
 import { useAuth } from './AuthContext';
+import { useRealtimeSync } from '../hooks/useRealtimeSync';
 
 const ProfileContext = createContext(null);
 
@@ -54,13 +55,13 @@ export const ProfileProvider = ({ children }) => {
     }
   }, [authUser]);
 
-  const fetchProfile = useCallback(async () => {
+  const fetchProfile = useCallback(async (silent = false) => {
     const token = localStorage.getItem('moneyflow_token');
     const targetUserId = authUser?._id ? String(authUser._id) : null;
     if (!token) return;
 
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       setError(null);
       const res = await profileService.getProfile();
       // Guard against stale async response if user switched accounts mid-request
@@ -81,7 +82,7 @@ export const ProfileProvider = ({ children }) => {
       console.warn('Error loading profile from API:', err.message);
       setError(err.message);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [authUser?._id, updateCurrentUser]);
 
@@ -113,6 +114,12 @@ export const ProfileProvider = ({ children }) => {
       fetchProfile();
     }
   }, [fetchProfile, auth?.isAuthenticated, authUser?._id, authUser?.email]);
+
+  useRealtimeSync(
+    ['profile', 'users'],
+    () => fetchProfile(true),
+    { enabled: Boolean(auth?.isAuthenticated && authUser) }
+  );
 
   // Derive initials from fullName
   const getInitials = (name) => {

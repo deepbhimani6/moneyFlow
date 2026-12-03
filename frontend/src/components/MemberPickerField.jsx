@@ -4,6 +4,7 @@ import { memberService } from "../services/api";
 import { useProfile } from "../context/ProfileContext";
 import { useAuth } from "../context/AuthContext";
 import { capitalizeName, isCurrentLoggedInUser } from "../utils/formatters";
+import { useRealtimeSync } from "../hooks/useRealtimeSync";
 
 const filter = createFilterOptions();
 
@@ -53,6 +54,23 @@ const MemberPickerField = ({
         .catch(console.error);
     }
   }, [open, disabled]);
+
+  useRealtimeSync(
+    ["members", "users"],
+    () => {
+      if (open && !disabled) {
+        memberService
+          .getMembers()
+          .then((res) => {
+            if (res.success) {
+              setMembers(res.data || []);
+            }
+          })
+          .catch(console.error);
+      }
+    },
+    { enabled: Boolean(open && !disabled) }
+  );
 
   const availableMembers = useMemo(() => {
     return members.filter((m) => !isCurrentLoggedInUser(m, profile, user));

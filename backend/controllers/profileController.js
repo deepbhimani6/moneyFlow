@@ -1,6 +1,7 @@
 const Profile = require('../models/Profile');
 const Member = require('../models/Member');
 const { capitalizeName } = require('../utils/formatters');
+const { emitToAll } = require('../utils/realtimeHub');
 
 // Helper to seed initial profile if none exists
 const getOrCreateDefaultProfile = async () => {
@@ -147,6 +148,12 @@ const updateProfile = async (req, res) => {
         updatedAt: member.updatedAt,
       };
 
+      emitToAll({
+        type: 'sync',
+        actorUserId: req.user?._id || member._id,
+        scopes: ['profile', 'members', 'users', 'to-receive', 'to-pay'],
+      });
+
       return res.json({
         success: true,
         message: 'Profile updated successfully.',
@@ -168,6 +175,12 @@ const updateProfile = async (req, res) => {
     if (avatarColor !== undefined) profile.avatarColor = avatarColor;
 
     const updatedProfile = await profile.save();
+
+    emitToAll({
+      type: 'sync',
+      actorUserId: req.user?._id || null,
+      scopes: ['profile', 'members', 'users'],
+    });
 
     res.json({
       success: true,

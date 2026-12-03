@@ -25,6 +25,7 @@ import AppToast from './components/AppToast';
 import { useIsStandaloneApp, usePwaInstallPrompt } from './utils/pwa';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ProfileProvider } from './context/ProfileContext';
+import { RealtimeProvider } from './context/RealtimeContext';
 import ProtectedRoute from './components/ProtectedRoute';
 import PublicOnlyRoute from './components/PublicOnlyRoute';
 
@@ -259,70 +260,72 @@ function App() {
   return (
     <ThemeProvider theme={theme}>
       <AuthProvider>
-        <ProfileProvider>
-          <CssBaseline />
+        <RealtimeProvider>
+          <ProfileProvider>
+            <CssBaseline />
 
-          {/* Online only alert indicator */}
-          <OnlineDetector />
+            {/* Online only alert indicator */}
+            <OnlineDetector />
 
-          <Routes>
-            {/* Public Auth Routes */}
-            <Route
-              path="/login"
-              element={
-                <PublicOnlyRoute>
-                  <LoginPage />
-                </PublicOnlyRoute>
-              }
-            />
-            <Route
-              path="/register"
-              element={
-                <PublicOnlyRoute>
-                  <RegisterPage />
-                </PublicOnlyRoute>
-              }
-            />
-            <Route
-              path="/signup"
-              element={<Navigate to="/register" replace />}
-            />
-            <Route
-              path="/forgot-password"
-              element={
-                <PublicOnlyRoute>
-                  <ForgotPasswordPage />
-                </PublicOnlyRoute>
-              }
-            />
-            <Route
-              path="/reset-password"
-              element={
-                <PublicOnlyRoute>
-                  <ResetPasswordPage />
-                </PublicOnlyRoute>
-              }
-            />
-            <Route
-              path="/reset-password/:token"
-              element={
-                <PublicOnlyRoute>
-                  <ResetPasswordPage />
-                </PublicOnlyRoute>
-              }
-            />
+            <Routes>
+              {/* Public Auth Routes */}
+              <Route
+                path="/login"
+                element={
+                  <PublicOnlyRoute>
+                    <LoginPage />
+                  </PublicOnlyRoute>
+                }
+              />
+              <Route
+                path="/register"
+                element={
+                  <PublicOnlyRoute>
+                    <RegisterPage />
+                  </PublicOnlyRoute>
+                }
+              />
+              <Route
+                path="/signup"
+                element={<Navigate to="/register" replace />}
+              />
+              <Route
+                path="/forgot-password"
+                element={
+                  <PublicOnlyRoute>
+                    <ForgotPasswordPage />
+                  </PublicOnlyRoute>
+                }
+              />
+              <Route
+                path="/reset-password"
+                element={
+                  <PublicOnlyRoute>
+                    <ResetPasswordPage />
+                  </PublicOnlyRoute>
+                }
+              />
+              <Route
+                path="/reset-password/:token"
+                element={
+                  <PublicOnlyRoute>
+                    <ResetPasswordPage />
+                  </PublicOnlyRoute>
+                }
+              />
 
-            {/* Protected App Routes */}
-            <Route
-              path="/*"
-              element={
-                <ProtectedRoute>
-                  <AuthenticatedAppShell />
-                </ProtectedRoute>
-              }
-            />
-          </Routes>
-        </ProfileProvider>
+              {/* Protected App Routes */}
+              <Route
+                path="/*"
+                element={
+                  <ProtectedRoute>
+                    <AuthenticatedAppShell />
+                  </ProtectedRoute>
+                }
+              />
+            </Routes>
+          </ProfileProvider>
+        </RealtimeProvider>
       </AuthProvider>
     </ThemeProvider>
   );

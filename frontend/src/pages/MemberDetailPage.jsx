@@ -44,6 +44,7 @@ import CallSplitIcon from "@mui/icons-material/CallSplit";
 import { memberService, entryService, toPayService } from "../services/api";
 import { formatDate, formatAmount, capitalizeName, compareEntriesLatestFirst, toInputTimeFormat } from "../utils/formatters";
 import AppToast from "../components/AppToast";
+import { useRealtimeSync } from "../hooks/useRealtimeSync";
 import MemberDetailFilterModal, { defaultMemberDetailFilters } from "../modals/MemberDetailFilterModal";
 import EditEntryModal from "../modals/EditEntryModal";
 import EditToPayModal from "../modals/EditToPayModal";
@@ -437,6 +438,14 @@ const MemberDetailPage = () => {
       fetchMemberDetail();
     }
   }, [id]);
+
+  useRealtimeSync(
+    ["members", "users", "to-receive", "to-pay", "profile"],
+    () => {
+      if (id) fetchMemberDetail(false);
+    },
+    { enabled: Boolean(id) }
+  );
 
   const member = data?.member;
   const stats = data?.stats || {

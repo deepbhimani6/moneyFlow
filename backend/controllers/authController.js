@@ -5,6 +5,7 @@ const Profile = require('../models/Profile');
 const { sendPasswordResetEmail } = require('../utils/email');
 const { capitalizeName } = require('../utils/formatters');
 const { JWT_SECRET } = require('../middleware/authMiddleware');
+const { emitToAll, emitToUsers } = require('../utils/realtimeHub');
 
 const generateToken = (user) => {
   return jwt.sign(
@@ -180,6 +181,12 @@ const register = async (req, res) => {
 
     const token = generateToken(newMember);
 
+    emitToAll({
+      type: 'sync',
+      actorUserId: newMember._id,
+      scopes: ['users', 'members'],
+    });
+
     res.status(201).json({
       success: true,
       message: 'Account created successfully.',
@@ -271,7 +278,9 @@ const login = async (req, res) => {
     await linkMemberWithInviter(user);
 
     // 2. When a member logs in for the first time, record their joinDate and mark as logged in
+    let firstJoinUpdated = false;
     if (!user.hasLoggedIn || !user.joinDate || user.isUserDeleted) {
+      firstJoinUpdated = true;
       const now = new Date();
       user.hasLoggedIn = true;
       user.joinDate = user.joinDate || now;
@@ -282,6 +291,14 @@ const login = async (req, res) => {
           joinDate: user.joinDate,
           isUserDeleted: false,
         },
+      });
+    }
+
+    if (firstJoinUpdated) {
+      emitToAll({
+        type: 'sync',
+        actorUserId: user._id,
+        scopes: ['users', 'members'],
       });
     }
 

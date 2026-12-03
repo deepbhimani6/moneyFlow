@@ -30,6 +30,7 @@ import { memberService, entryService } from "../services/api";
 import { useProfile } from "../context/ProfileContext";
 import { useAuth } from "../context/AuthContext";
 import { formatAmount, capitalizeName, isCurrentLoggedInUser } from "../utils/formatters";
+import { useRealtimeSync } from "../hooks/useRealtimeSync";
 
 const filter = createFilterOptions();
 
@@ -90,6 +91,23 @@ const AddEntryModal = ({ open, onClose, onEntryCreated }) => {
       setError("");
     }
   }, [open]);
+
+  useRealtimeSync(
+    ["members", "users"],
+    () => {
+      if (open) {
+        memberService
+          .getMembers()
+          .then((res) => {
+            if (res.success) {
+              setMembers(res.data);
+            }
+          })
+          .catch(console.error);
+      }
+    },
+    { enabled: Boolean(open) }
+  );
 
   // Dropdown options: only real members (never include logged-in user or "myself")
   const autocompleteOptions = useMemo(() => {

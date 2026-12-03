@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const { emitToUsers } = require('../utils/realtimeHub');
 
 const notificationSchema = new mongoose.Schema(
   {
@@ -66,5 +67,23 @@ const notificationSchema = new mongoose.Schema(
 
 notificationSchema.index({ userId: 1, createdAt: -1 });
 notificationSchema.index({ userId: 1, read: 1 });
+
+notificationSchema.post('save', function (doc) {
+  if (!doc || !doc.userId) return;
+  emitToUsers([doc.userId], {
+    type: 'notification',
+    scopes: ['notifications'],
+    actorUserId: doc.creatorUserId || null,
+    notification: {
+      _id: doc._id,
+      title: doc.title,
+      message: doc.message,
+      entryType: doc.entryType,
+      amount: doc.amount,
+      creatorUserId: doc.creatorUserId ? String(doc.creatorUserId) : null,
+      creatorName: doc.creatorName || '',
+    },
+  });
+});
 
 module.exports = mongoose.model('Notification', notificationSchema);
