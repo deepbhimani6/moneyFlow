@@ -636,6 +636,37 @@ const createMember = async (req, res) => {
   }
 };
 
+// Sync renamed member's display name across existing ToReceive and ToPay entries scoped strictly to currentUser
+const syncCustomMemberNameToUserEntries = async ({ userId, memberId, oldNames = [], newName }) => {
+  if (!userId || !memberId || !newName) return;
+  const cleanNewName = capitalizeName(newName);
+  if (!cleanNewName) return;
+
+  const uniqueOldNames = Array.from(
+    new Set(oldNames.map((n) => (n ? String(n).trim() : "")).filter(Boolean))
+  );
+  const nameConditions = uniqueOldNames.map((n) => {
+    const escaped = n.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, "\\$&");
+    return new RegExp(`^\\s*${escaped}\\s*$`, "i");
+  });
+
+  const baseMatch = [{ memberId }, { memberId: memberId.toString() }];
+  const entryOr = [...baseMatch];
+  const payOr = [...baseMatch];
+
+  for (const regex of nameConditions) {
+    entryOr.push({ memberId: null, fromReceive: { $regex: regex } });
+    entryOr.push({ memberId: { $exists: false }, fromReceive: { $regex: regex } });
+    payOr.push({ memberId: null, toPay: { $regex: regex } });
+    payOr.push({ memberId: { $exists: false }, toPay: { $regex: regex } });
+  }
+
+  await Promise.all([
+    Entry.updateMany({ userId, isMine: { $ne: true }, $or: entryOr }, { $set: { memberId, fromReceive: cleanNewName } }),
+    ToPay.updateMany({ userId, isMine: { $ne: true }, $or: payOr }, { $set: { memberId, toPay: cleanNewName } }),
+  ]);
+};
+
 // Merge an unjoined placeholder member into an already-joined MoneyFlow user account
 const mergePlaceholderIntoJoinedMember = async ({ placeholderMember, targetMember, currentUser, fullName, phoneNumber }) => {
   const oldId = placeholderMember._id;
@@ -655,6 +686,16 @@ const mergePlaceholderIntoJoinedMember = async ({ placeholderMember, targetMembe
 
   const formattedName = fullName && fullName.trim() ? capitalizeName(fullName) : capitalizeName(targetMember.fullName || "");
   const trimmedPhone = phoneNumber !== undefined ? (phoneNumber ? phoneNumber.trim() : "") : null;
+
+  if (currentUser) {
+    const oldPlaceholderCustomName = getCustomMapValue(currentUser.memberCustomNames, oldIdStr);
+    await syncCustomMemberNameToUserEntries({
+      userId: currentUser._id,
+      memberId: targetId,
+      oldNames: [placeholderMember.fullName, oldPlaceholderCustomName, targetMember.fullName],
+      newName: formattedName,
+    });
+  }
 
   if (currentUser) {
     if (!currentUser.members) currentUser.members = [];
@@ -801,13 +842,25 @@ const updateMember = async (req, res) => {
       if (!currentUser.memberCustomNames) currentUser.memberCustomNames = new Map();
       if (!currentUser.memberCustomPhoneNumbers) currentUser.memberCustomPhoneNumbers = new Map();
 
+      const previousCustomName = getCustomMapValue(currentUser.memberCustomNames, mIdStr);
+      const nextCustomName = fullName !== undefined ? capitalizeName(fullName) : null;
+
       if (fullName !== undefined) {
-        currentUser.memberCustomNames.set(mIdStr, capitalizeName(fullName));
+        currentUser.memberCustomNames.set(mIdStr, nextCustomName);
       }
       if (phoneNumber !== undefined) {
         currentUser.memberCustomPhoneNumbers.set(mIdStr, phoneNumber ? phoneNumber.trim() : "");
       }
       await currentUser.save();
+
+      if (nextCustomName) {
+        await syncCustomMemberNameToUserEntries({
+          userId: currentUser._id,
+          memberId: member._id,
+          oldNames: [previousCustomName, member.fullName],
+          newName: nextCustomName,
+        });
+      }
     }
 
     // For unjoined placeholder contacts without an account yet, allow updating email/username/password

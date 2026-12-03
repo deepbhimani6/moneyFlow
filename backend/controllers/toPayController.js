@@ -116,6 +116,21 @@ const getToPayEntries = async (req, res) => {
         .filter(Boolean);
     }
 
+    const currentUserDoc = await Member.findById(req.user._id).select("memberCustomNames").lean();
+    const customNamesMap = currentUserDoc?.memberCustomNames || {};
+
+    const findMatchingMemberIds = (keyword) => {
+      if (!keyword || !customNamesMap) return [];
+      const regex = new RegExp(keyword.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, "\\$&"), "i");
+      const matched = [];
+      for (const [mId, cName] of Object.entries(customNamesMap)) {
+        if (cName && regex.test(String(cName))) {
+          matched.push(mId);
+        }
+      }
+      return matched;
+    };
+
     if (participantList.length > 0) {
       const nameOrConditions = participantList.map((name) => {
         if (/myself/i.test(name)) {
@@ -123,17 +138,20 @@ const getToPayEntries = async (req, res) => {
             $or: [{ fromName: { $regex: /myself/i } }, { forFromName: { $regex: /myself/i } }, { isMine: true }],
           };
         }
-        return {
-          $or: [
-            { toPay: { $regex: name, $options: "i" } },
-            { payer: { $regex: name, $options: "i" } },
-            { entryCreator: { $regex: name, $options: "i" } },
-            { fromName: { $regex: name, $options: "i" } },
-            { forFromName: { $regex: name, $options: "i" } },
-            { forName: { $regex: name, $options: "i" } },
-            { description: { $regex: name, $options: "i" } },
-          ],
-        };
+        const matchedIds = findMatchingMemberIds(name);
+        const orList = [
+          { toPay: { $regex: name, $options: "i" } },
+          { payer: { $regex: name, $options: "i" } },
+          { entryCreator: { $regex: name, $options: "i" } },
+          { fromName: { $regex: name, $options: "i" } },
+          { forFromName: { $regex: name, $options: "i" } },
+          { forName: { $regex: name, $options: "i" } },
+          { description: { $regex: name, $options: "i" } },
+        ];
+        if (matchedIds.length > 0) {
+          orList.push({ memberId: { $in: matchedIds } });
+        }
+        return { $or: orList };
       });
       andConditions.push({ $or: nameOrConditions });
     }
@@ -146,17 +164,20 @@ const getToPayEntries = async (req, res) => {
     }
 
     if (search && search.trim()) {
-      andConditions.push({
-        $or: [
-          { toPay: { $regex: search.trim(), $options: "i" } },
-          { payer: { $regex: search.trim(), $options: "i" } },
-          { entryCreator: { $regex: search.trim(), $options: "i" } },
-          { fromName: { $regex: search.trim(), $options: "i" } },
-          { forFromName: { $regex: search.trim(), $options: "i" } },
-          { forName: { $regex: search.trim(), $options: "i" } },
-          { description: { $regex: search.trim(), $options: "i" } },
-        ],
-      });
+      const matchedIds = findMatchingMemberIds(search.trim());
+      const searchOr = [
+        { toPay: { $regex: search.trim(), $options: "i" } },
+        { payer: { $regex: search.trim(), $options: "i" } },
+        { entryCreator: { $regex: search.trim(), $options: "i" } },
+        { fromName: { $regex: search.trim(), $options: "i" } },
+        { forFromName: { $regex: search.trim(), $options: "i" } },
+        { forName: { $regex: search.trim(), $options: "i" } },
+        { description: { $regex: search.trim(), $options: "i" } },
+      ];
+      if (matchedIds.length > 0) {
+        searchOr.push({ memberId: { $in: matchedIds } });
+      }
+      andConditions.push({ $or: searchOr });
     }
 
     if (andConditions.length > 0) {
@@ -181,7 +202,8 @@ const getToPayEntries = async (req, res) => {
         const obj = e.toObject ? e.toObject({ virtuals: true }) : { ...e };
         const isCreator = !obj.creatorUserId || String(obj.creatorUserId) === String(req.user._id);
         const entryCreatorName = obj.entryCreator || (isCreator ? req.user.fullName || "You" : "Participant");
-        const whoToPay = obj.toPay || obj.fromName || obj.forFromName || "";
+        const customMemberName = !obj.isMine && obj.memberId ? customNamesMap[String(obj.memberId)] : null;
+        const whoToPay = customMemberName ? capitalizeName(customMemberName) : obj.toPay || obj.fromName || obj.forFromName || "";
         const payerName = obj.payer || (isCreator ? req.user.fullName || "You" : "Participant");
         return {
           ...obj,
