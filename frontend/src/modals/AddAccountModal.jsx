@@ -4,6 +4,7 @@ import {
   Dialog,
   DialogTitle,
   DialogContent,
+  DialogActions,
   Box,
   TextField,
   Button,
@@ -16,14 +17,10 @@ import {
   CircularProgress,
   Tabs,
   Tab,
-  Grid,
 } from '@mui/material';
 import CloseIcon from '@mui/icons-material/Close';
 import Visibility from '@mui/icons-material/Visibility';
 import VisibilityOff from '@mui/icons-material/VisibilityOff';
-import LoginIcon from '@mui/icons-material/Login';
-import HowToRegIcon from '@mui/icons-material/HowToReg';
-import PersonAddAlt1Icon from '@mui/icons-material/PersonAddAlt1';
 import { useAuth } from '../context/AuthContext';
 import { capitalizeName, capitalizeWordsInput } from '../utils/formatters';
 
@@ -70,6 +67,10 @@ const AddAccountModal = () => {
 
   const identifierRef = useRef(null);
   const passwordRef = useRef(null);
+  const fullNameRef = useRef(null);
+  const emailRef = useRef(null);
+  const regPasswordRef = useRef(null);
+  const regConfirmRef = useRef(null);
 
   useEffect(() => {
     if (open) {
@@ -181,6 +182,10 @@ const AddAccountModal = () => {
 
     if (Object.keys(newErrors).length > 0) {
       setErrors(newErrors);
+      if (newErrors.fullName && fullNameRef.current) fullNameRef.current.focus();
+      else if (newErrors.email && emailRef.current) emailRef.current.focus();
+      else if (newErrors.password && regPasswordRef.current) regPasswordRef.current.focus();
+      else if (newErrors.confirmPassword && regConfirmRef.current) regConfirmRef.current.focus();
       return;
     }
 
@@ -214,241 +219,209 @@ const AddAccountModal = () => {
   const atLimit = accounts.length >= maxAccounts;
 
   return (
-    <Dialog
-      open={open}
-      onClose={handleClose}
-      fullWidth
-      maxWidth="xs"
-      PaperProps={{
-        sx: {
-          borderRadius: 3,
-          overflow: 'hidden',
-        },
-      }}
-    >
-      <DialogTitle
-        sx={{
+    <Dialog open={open} onClose={handleClose} maxWidth="sm" fullWidth>
+      <form
+        onSubmit={tab === 'login' ? handleLoginSubmit : handleRegisterSubmit}
+        noValidate
+        style={{
           display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          pb: 1,
-          borderBottom: '1px solid #e2e8f0',
+          flexDirection: 'column',
+          height: '100%',
+          minHeight: 0,
+          overflow: 'hidden',
+          flex: '1 1 auto',
         }}
       >
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25 }}>
-          <Box
+        <DialogTitle
+          sx={{
+            fontWeight: 700,
+            pb: 1,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+          }}
+        >
+          <span>Add Another Account</span>
+          <IconButton
+            aria-label="close"
+            onClick={handleClose}
+            disabled={loading}
+            size="small"
             sx={{
-              width: 34,
-              height: 34,
-              borderRadius: 2,
-              bgcolor: 'rgba(25, 118, 210, 0.1)',
-              color: 'primary.main',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
+              color: (theme) => theme.palette.grey[500],
+              '&:hover': { color: 'text.primary' },
             }}
           >
-            <PersonAddAlt1Icon fontSize="small" />
+            <CloseIcon fontSize="small" />
+          </IconButton>
+        </DialogTitle>
+
+        <DialogContent dividers sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: 2 }}>
+          <Box sx={{ borderBottom: 1, borderColor: 'divider', mt: -1 }}>
+            <Tabs value={tab} onChange={handleTabChange} variant="fullWidth">
+              <Tab label="Sign In" value="login" sx={{ textTransform: 'none', fontWeight: 600 }} />
+              <Tab label="Create Account" value="register" sx={{ textTransform: 'none', fontWeight: 600 }} />
+            </Tabs>
           </Box>
-          <Box>
-            <Typography variant="subtitle1" sx={{ fontWeight: 700, lineHeight: 1.2 }}>
-              Add Another Account
-            </Typography>
-            <Typography variant="caption" color="text.secondary">
-              Switch quickly without losing your current session
-            </Typography>
-          </Box>
-        </Box>
-        <IconButton onClick={handleClose} size="small" disabled={loading} aria-label="Close">
-          <CloseIcon fontSize="small" />
-        </IconButton>
-      </DialogTitle>
 
-      <Box sx={{ borderBottom: 1, borderColor: 'divider', px: 2 }}>
-        <Tabs value={tab} onChange={handleTabChange} variant="fullWidth">
-          <Tab label="Sign In" value="login" sx={{ textTransform: 'none', fontWeight: 600 }} />
-          <Tab label="Create Account" value="register" sx={{ textTransform: 'none', fontWeight: 600 }} />
-        </Tabs>
-      </Box>
+          {infoMessage && <Alert severity="info">{infoMessage}</Alert>}
 
-      <DialogContent sx={{ pt: 2.5, pb: 3 }}>
-        {infoMessage && (
-          <Alert severity="info" sx={{ mb: 2, borderRadius: 2 }}>
-            {infoMessage}
-          </Alert>
-        )}
+          {atLimit && !initialIdentifier && (
+            <Alert severity="warning">
+              Up to {maxAccounts} accounts can be saved on this device. Adding a new one will replace the oldest inactive account.
+            </Alert>
+          )}
 
-        {atLimit && !initialIdentifier && (
-          <Alert severity="warning" sx={{ mb: 2, borderRadius: 2 }}>
-            Up to {maxAccounts} accounts can be saved on this device. Adding a new one will replace the oldest inactive account.
-          </Alert>
-        )}
+          {error && <Alert severity="error">{error}</Alert>}
 
-        {error && (
-          <Alert severity="error" sx={{ mb: 2, borderRadius: 2 }} onClose={() => setError('')}>
-            {error}
-          </Alert>
-        )}
+          {tab === 'login' ? (
+            <>
+              <TextField
+                label="Email or Username"
+                placeholder="e.g. john@example.com or johndoe"
+                value={loginData.identifier}
+                inputRef={identifierRef}
+                onChange={(e) => {
+                  setLoginData((prev) => ({ ...prev, identifier: e.target.value }));
+                  if (errors.identifier) setErrors((prev) => ({ ...prev, identifier: '' }));
+                  if (error) setError('');
+                }}
+                error={Boolean(errors.identifier)}
+                helperText={errors.identifier || ''}
+                autoComplete="username"
+                autoFocus={!initialIdentifier}
+                disabled={loading}
+                fullWidth
+                required
+              />
 
-        {tab === 'login' ? (
-          <Box component="form" onSubmit={handleLoginSubmit} noValidate>
-            <TextField
-              fullWidth
-              size="small"
-              label="Email or Username"
-              placeholder="e.g. john@example.com or johndoe"
-              value={loginData.identifier}
-              inputRef={identifierRef}
-              onChange={(e) => {
-                setLoginData((prev) => ({ ...prev, identifier: e.target.value }));
-                if (errors.identifier) setErrors((prev) => ({ ...prev, identifier: '' }));
-                if (error) setError('');
-              }}
-              error={Boolean(errors.identifier)}
-              helperText={errors.identifier || ''}
-              autoComplete="username"
-              autoFocus={!initialIdentifier}
-              disabled={loading}
-              sx={{ mb: 2 }}
-            />
+              <TextField
+                type={showLoginPassword ? 'text' : 'password'}
+                label="Password"
+                placeholder="Enter your password"
+                value={loginData.password}
+                inputRef={passwordRef}
+                onChange={(e) => {
+                  setLoginData((prev) => ({ ...prev, password: e.target.value }));
+                  if (errors.password) setErrors((prev) => ({ ...prev, password: '' }));
+                  if (error) setError('');
+                }}
+                error={Boolean(errors.password)}
+                helperText={errors.password || ''}
+                autoComplete="current-password"
+                autoFocus={Boolean(initialIdentifier)}
+                disabled={loading}
+                fullWidth
+                required
+                InputProps={{
+                  endAdornment: (
+                    <InputAdornment position="end">
+                      <IconButton
+                        aria-label="toggle password visibility"
+                        onClick={() => setShowLoginPassword((s) => !s)}
+                        edge="end"
+                        size="small"
+                      >
+                        {showLoginPassword ? <VisibilityOff fontSize="small" /> : <Visibility fontSize="small" />}
+                      </IconButton>
+                    </InputAdornment>
+                  ),
+                }}
+              />
 
-            <TextField
-              fullWidth
-              size="small"
-              type={showLoginPassword ? 'text' : 'password'}
-              label="Password"
-              placeholder="Enter your password"
-              value={loginData.password}
-              inputRef={passwordRef}
-              onChange={(e) => {
-                setLoginData((prev) => ({ ...prev, password: e.target.value }));
-                if (errors.password) setErrors((prev) => ({ ...prev, password: '' }));
-                if (error) setError('');
-              }}
-              error={Boolean(errors.password)}
-              helperText={errors.password || ''}
-              autoComplete="current-password"
-              autoFocus={Boolean(initialIdentifier)}
-              disabled={loading}
-              sx={{ mb: 1.5 }}
-              InputProps={{
-                endAdornment: (
-                  <InputAdornment position="end">
-                    <IconButton
-                      aria-label="toggle password visibility"
-                      onClick={() => setShowLoginPassword((s) => !s)}
-                      edge="end"
-                      size="small"
-                    >
-                      {showLoginPassword ? <VisibilityOff fontSize="small" /> : <Visibility fontSize="small" />}
-                    </IconButton>
-                  </InputAdornment>
-                ),
-              }}
-            />
+              <FormControlLabel
+                control={
+                  <Checkbox
+                    color="primary"
+                    checked={loginData.rememberMe}
+                    onChange={(e) => setLoginData((prev) => ({ ...prev, rememberMe: e.target.checked }))}
+                    disabled={loading}
+                  />
+                }
+                label={
+                  <Typography variant="body2" color="text.secondary">
+                    Save account for quick switching on this device
+                  </Typography>
+                }
+              />
+            </>
+          ) : (
+            <>
+              <TextField
+                label="Full Name"
+                placeholder="e.g. John Doe"
+                value={registerData.fullName}
+                inputRef={fullNameRef}
+                onChange={(e) => {
+                  setRegisterData((prev) => ({ ...prev, fullName: capitalizeWordsInput(e.target.value) }));
+                  if (errors.fullName) setErrors((prev) => ({ ...prev, fullName: '' }));
+                  if (error) setError('');
+                }}
+                onBlur={() =>
+                  setRegisterData((prev) => ({ ...prev, fullName: capitalizeName(prev.fullName) }))
+                }
+                inputProps={{ style: { textTransform: 'capitalize' } }}
+                error={Boolean(errors.fullName)}
+                helperText={errors.fullName || ''}
+                disabled={loading}
+                fullWidth
+                required
+              />
 
-            <FormControlLabel
-              control={
-                <Checkbox
-                  size="small"
-                  checked={loginData.rememberMe}
-                  onChange={(e) => setLoginData((prev) => ({ ...prev, rememberMe: e.target.checked }))}
-                  disabled={loading}
-                />
-              }
-              label={
-                <Typography variant="body2" color="text.secondary" sx={{ fontSize: '0.84rem' }}>
-                  Save account for quick switching on this device
-                </Typography>
-              }
-              sx={{ mb: 2 }}
-            />
+              <TextField
+                label="E-mail"
+                type="email"
+                placeholder="e.g. john@example.com"
+                value={registerData.email}
+                inputRef={emailRef}
+                onChange={(e) => {
+                  setRegisterData((prev) => ({ ...prev, email: e.target.value }));
+                  if (errors.email) setErrors((prev) => ({ ...prev, email: '' }));
+                  if (error) setError('');
+                }}
+                error={Boolean(errors.email)}
+                helperText={errors.email || ''}
+                disabled={loading}
+                fullWidth
+                required
+              />
 
-            <Button
-              type="submit"
-              fullWidth
-              variant="contained"
-              disabled={loading}
-              startIcon={loading ? <CircularProgress size={18} color="inherit" /> : <LoginIcon />}
-              sx={{ py: 1.1, fontWeight: 700, borderRadius: 2, textTransform: 'none' }}
-            >
-              {loading ? 'Signing In...' : 'Sign In & Switch'}
-            </Button>
-          </Box>
-        ) : (
-          <Box component="form" onSubmit={handleRegisterSubmit} noValidate>
-            <Grid container spacing={1.5}>
-              <Grid item xs={12}>
+              <Box sx={{ display: 'flex', flexDirection: { xs: 'column', sm: 'row' }, gap: 2 }}>
                 <TextField
-                  fullWidth
-                  size="small"
-                  label="Full Name"
-                  required
-                  value={registerData.fullName}
-                  onChange={(e) => {
-                    setRegisterData((prev) => ({ ...prev, fullName: capitalizeWordsInput(e.target.value) }));
-                    if (errors.fullName) setErrors((prev) => ({ ...prev, fullName: '' }));
-                  }}
-                  onBlur={() =>
-                    setRegisterData((prev) => ({ ...prev, fullName: capitalizeName(prev.fullName) }))
-                  }
-                  error={Boolean(errors.fullName)}
-                  helperText={errors.fullName || ''}
-                  disabled={loading}
-                />
-              </Grid>
-              <Grid item xs={12}>
-                <TextField
-                  fullWidth
-                  size="small"
-                  label="Email Address"
-                  type="email"
-                  required
-                  value={registerData.email}
-                  onChange={(e) => {
-                    setRegisterData((prev) => ({ ...prev, email: e.target.value }));
-                    if (errors.email) setErrors((prev) => ({ ...prev, email: '' }));
-                  }}
-                  error={Boolean(errors.email)}
-                  helperText={errors.email || ''}
-                  disabled={loading}
-                />
-              </Grid>
-              <Grid item xs={12} sm={6}>
-                <TextField
-                  fullWidth
-                  size="small"
-                  label="Username (Optional)"
+                  label="Username (optional)"
+                  placeholder="e.g. johndoe"
                   value={registerData.username}
                   onChange={(e) => setRegisterData((prev) => ({ ...prev, username: e.target.value }))}
                   disabled={loading}
-                />
-              </Grid>
-              <Grid item xs={12} sm={6}>
-                <TextField
                   fullWidth
-                  size="small"
-                  label="Phone (Optional)"
+                />
+                <TextField
+                  label="Phone Number (optional)"
+                  placeholder="e.g. +91 9876543210"
                   value={registerData.phoneNumber}
                   onChange={(e) => setRegisterData((prev) => ({ ...prev, phoneNumber: e.target.value }))}
                   disabled={loading}
-                />
-              </Grid>
-              <Grid item xs={12}>
-                <TextField
                   fullWidth
-                  size="small"
+                />
+              </Box>
+
+              <Box sx={{ display: 'flex', flexDirection: { xs: 'column', sm: 'row' }, gap: 2 }}>
+                <TextField
                   type={showRegPassword ? 'text' : 'password'}
                   label="Password"
-                  required
+                  placeholder="Min. 6 characters"
                   value={registerData.password}
+                  inputRef={regPasswordRef}
                   onChange={(e) => {
                     setRegisterData((prev) => ({ ...prev, password: e.target.value }));
                     if (errors.password) setErrors((prev) => ({ ...prev, password: '' }));
+                    if (error) setError('');
                   }}
                   error={Boolean(errors.password)}
                   helperText={errors.password || ''}
                   disabled={loading}
+                  fullWidth
+                  required
                   InputProps={{
                     endAdornment: (
                       <InputAdornment position="end">
@@ -464,22 +437,23 @@ const AddAccountModal = () => {
                     ),
                   }}
                 />
-              </Grid>
-              <Grid item xs={12}>
+
                 <TextField
-                  fullWidth
-                  size="small"
                   type={showRegConfirm ? 'text' : 'password'}
                   label="Confirm Password"
-                  required
+                  placeholder="Re-enter password"
                   value={registerData.confirmPassword}
+                  inputRef={regConfirmRef}
                   onChange={(e) => {
                     setRegisterData((prev) => ({ ...prev, confirmPassword: e.target.value }));
                     if (errors.confirmPassword) setErrors((prev) => ({ ...prev, confirmPassword: '' }));
+                    if (error) setError('');
                   }}
                   error={Boolean(errors.confirmPassword)}
                   helperText={errors.confirmPassword || ''}
                   disabled={loading}
+                  fullWidth
+                  required
                   InputProps={{
                     endAdornment: (
                       <InputAdornment position="end">
@@ -495,39 +469,47 @@ const AddAccountModal = () => {
                     ),
                   }}
                 />
-              </Grid>
-            </Grid>
+              </Box>
 
-            <FormControlLabel
-              control={
-                <Checkbox
-                  size="small"
-                  checked={registerData.rememberMe}
-                  onChange={(e) => setRegisterData((prev) => ({ ...prev, rememberMe: e.target.checked }))}
-                  disabled={loading}
-                />
-              }
-              label={
-                <Typography variant="body2" color="text.secondary" sx={{ fontSize: '0.84rem' }}>
-                  Save account for quick switching on this device
-                </Typography>
-              }
-              sx={{ mt: 1, mb: 2 }}
-            />
+              <FormControlLabel
+                control={
+                  <Checkbox
+                    color="primary"
+                    checked={registerData.rememberMe}
+                    onChange={(e) => setRegisterData((prev) => ({ ...prev, rememberMe: e.target.checked }))}
+                    disabled={loading}
+                  />
+                }
+                label={
+                  <Typography variant="body2" color="text.secondary">
+                    Save account for quick switching on this device
+                  </Typography>
+                }
+              />
+            </>
+          )}
+        </DialogContent>
 
-            <Button
-              type="submit"
-              fullWidth
-              variant="contained"
-              disabled={loading}
-              startIcon={loading ? <CircularProgress size={18} color="inherit" /> : <HowToRegIcon />}
-              sx={{ py: 1.1, fontWeight: 700, borderRadius: 2, textTransform: 'none' }}
-            >
-              {loading ? 'Creating Account...' : 'Create & Switch'}
-            </Button>
-          </Box>
-        )}
-      </DialogContent>
+        <DialogActions sx={{ p: 2 }}>
+          <Button onClick={handleClose} disabled={loading}>
+            Cancel
+          </Button>
+          <Button
+            type="submit"
+            variant="contained"
+            disabled={loading}
+            startIcon={loading && <CircularProgress size={18} color="inherit" />}
+          >
+            {loading
+              ? tab === 'login'
+                ? 'Signing In...'
+                : 'Creating...'
+              : tab === 'login'
+              ? 'Add Account'
+              : 'Create Account'}
+          </Button>
+        </DialogActions>
+      </form>
     </Dialog>
   );
 };
