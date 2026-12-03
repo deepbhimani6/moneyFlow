@@ -248,6 +248,11 @@ const HeaderProfileMenu = () => {
             paddingBlock: "0 !important",
             paddingTop: "0 !important",
             paddingBottom: "0 !important",
+            "& .MuiDivider-root": {
+              margin: "0 !important",
+              marginTop: "0 !important",
+              marginBottom: "0 !important",
+            },
           },
         }}
         PaperProps={{
@@ -313,7 +318,7 @@ const HeaderProfileMenu = () => {
         </Box>
 
         {/* 2nd: hr without margin */}
-        <Divider sx={{ m: 0 }} />
+        <Divider sx={{ m: "0 !important", my: "0 !important" }} />
 
         {/* 3rd: My Profile menu */}
         <MenuItem
@@ -343,7 +348,7 @@ const HeaderProfileMenu = () => {
         </MenuItem>
 
         {/* 4th: hr without margin */}
-        <Divider sx={{ m: 0 }} />
+        <Divider sx={{ m: "0 !important", my: "0 !important" }} />
 
         {/* 5th: Saved other accounts list (line by line) */}
         {otherAccounts.map((acc) => {
@@ -437,7 +442,7 @@ const HeaderProfileMenu = () => {
           />
         </MenuItem>
 
-        <Divider sx={{ m: 0 }} />
+        <Divider sx={{ m: "0 !important", my: "0 !important" }} />
 
         {/* 7th: Sign Out of All Accounts button */}
         <MenuItem
